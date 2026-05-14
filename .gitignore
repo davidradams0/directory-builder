@@ -1,0 +1,16 @@
+# Directory Data (Sensitive PII)
+data/
+photos/
+output/
+
+# Python environment & cache
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+env/
+venv/
+.env
+
+# MacOS files
+.DS_Store

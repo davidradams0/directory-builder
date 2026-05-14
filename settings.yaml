@@ -1,0 +1,41 @@
+# ──────────────────────────────────────────────
+# Directory Builder — Configuration
+# ──────────────────────────────────────────────
+
+# Organization details (shown on cover + header)
+org_name: "Harvest Community Church"
+directory_year: "2026"
+
+# File paths (relative to project root)
+data_dir: "data"              # drop your CSV or Excel file here
+photos_dir: "photos"          # member photos named {member_id}.jpg
+output_dir: "output"          # generated PDFs land here
+assets_dir: "assets"
+
+# Data file selection strategy:
+#   "auto"   → picks the most recently modified CSV/XLSX in data_dir
+#   "fixed"  → always uses the filename specified in data_file
+data_mode: "auto"
+data_file: "members.csv"      # only used when data_mode is "fixed"
+
+# PDF output filename. Use {year} and {date} placeholders.
+output_filename: "directory_{year}_{date}.pdf"
+
+# Page layout
+page_size: "letter"           # letter | A4
+columns: 2
+
+# Sort order for main directory
+sort_by: "last_name"          # last_name | household_id
+
+# Geographic appendix clustering
+geo_zones: 4                  # number of geographic zones to create
+geo_label_style: "cardinal"   # cardinal (North/South/East/West) | numeric (Zone 1, Zone 2)
+
+# Privacy defaults (can be overridden per-row in the CSV)
+show_children_photos: false   # show photos for members with is_child=TRUE
+show_email: true
+show_cell: true
+
+# Cover page logo (optional — leave blank to omit)
+logo: ""                      # e.g. "assets/logo.png"
