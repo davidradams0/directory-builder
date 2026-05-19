@@ -39,12 +39,14 @@ def _crop_to_square(img: Image.Image) -> Image.Image:
     return img.crop((left, top, left + side, top + side))
 
 
-def process_photo(filepath: str, size: int = 200) -> io.BytesIO:
+def process_photo(filepath: str, size: int = 200, grayscale: bool = False) -> io.BytesIO:
     """
     Load, crop to square, resize, and return as PNG bytes.
     size: pixel dimension of the output square
     """
     img = Image.open(filepath).convert("RGB")
+    if grayscale:
+        img = img.convert("L")
     img = _crop_to_square(img)
     img = img.resize((size, size), Image.LANCZOS)
     buf = io.BytesIO()
@@ -53,9 +55,11 @@ def process_photo(filepath: str, size: int = 200) -> io.BytesIO:
     return buf
 
 
-def process_family_photo(filepath: str, width: int = 150, height: int = 120) -> io.BytesIO:
+def process_family_photo(filepath: str, width: int = 150, height: int = 120, grayscale: bool = False) -> io.BytesIO:
     """Load, crop to target ratio, resize, and return as PNG bytes."""
     img = Image.open(filepath).convert("RGB")
+    if grayscale:
+        img = img.convert("L")
     target_ratio = width / height
     w, h = img.size
     current_ratio = w / h
@@ -80,11 +84,15 @@ def process_family_photo(filepath: str, width: int = 150, height: int = 120) -> 
 
 def make_initials_avatar(initials: str, size: int = 200,
                           bg_color: Tuple[int,int,int] = (35, 35, 32),
-                          text_color: Tuple[int,int,int] = (242, 237, 224)) -> io.BytesIO:
+                          text_color: Tuple[int,int,int] = (242, 237, 224),
+                          grayscale: bool = False) -> io.BytesIO:
     """
     Generate a square PNG avatar with initials on a dark background.
-    Used as fallback when no photo is available.
     """
+    if grayscale:
+        bg_color = (60, 60, 60)
+        text_color = (255, 255, 255)
+    
     img = Image.new("RGB", (size, size), bg_color)
     draw = ImageDraw.Draw(img)
 
@@ -114,7 +122,7 @@ def make_initials_avatar(initials: str, size: int = 200,
 
 
 def get_member_image(member_id: str, initials: str, photos_dir: str,
-                     size: int = 200) -> io.BytesIO:
+                     size: int = 200, grayscale: bool = False) -> io.BytesIO:
     """
     Return a processed square PNG for a member.
     Uses real photo if available, otherwise generates an initials avatar.
@@ -122,23 +130,22 @@ def get_member_image(member_id: str, initials: str, photos_dir: str,
     path = find_photo(member_id, photos_dir)
     if path:
         try:
-            return process_photo(path, size)
+            return process_photo(path, size, grayscale=grayscale)
         except Exception as e:
             print(f"  ⚠️   Could not process photo {path}: {e} — using initials")
 
-    return make_initials_avatar(initials, size)
+    return make_initials_avatar(initials, size, grayscale=grayscale)
 
 
 def get_family_image(household_id: str, photos_dir: str,
-                     width: int = 150, height: int = 120) -> Optional[io.BytesIO]:
+                     width: int = 150, height: int = 120, grayscale: bool = False) -> Optional[io.BytesIO]:
     """
     Return processed family photo bytes, or None if no family photo exists.
-    (Caller draws placeholder if None is returned.)
     """
     path = find_family_photo(household_id, photos_dir)
     if path:
         try:
-            return process_family_photo(path, width, height)
+            return process_family_photo(path, width, height, grayscale=grayscale)
         except Exception as e:
             print(f"  ⚠️   Could not process family photo {path}: {e}")
     return None

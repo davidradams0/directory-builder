@@ -47,10 +47,9 @@ def main():
     parser = argparse.ArgumentParser(description="Member Directory PDF Builder")
     parser.add_argument("--data",   help="Path to CSV or Excel data file")
     parser.add_argument("--output", help="Output PDF path (overrides settings.yaml)")
-    parser.add_argument("--open",   action="store_true",
-                        help="Open the PDF when done (macOS)")
-    parser.add_argument("--download-zip-db", action="store_true",
-                        help="Download the ZIP centroid database for geo clustering")
+    parser.add_argument("--open",   action="store_true", help="Open the PDF when done (macOS)")
+    parser.add_argument("--booklet", action="store_true", help="Generate a B&W Half-Letter booklet")
+    parser.add_argument("--download-zip-db", action="store_true", help="Download the ZIP centroid database")
     args = parser.parse_args()
 
     # ── One-time setup commands ───────────────────────────────────────────────
@@ -84,7 +83,6 @@ def main():
         sys.exit(1)
 
     # ── Geographic Grouping ───────────────────────────────────────────────────
-    # Instead of K-means "Zones", we now group by City & ZIP for better proximity
     for hh in households:
         city = hh.city.strip().title() if hh.city else "Unknown City"
         zip_c = hh.zip_code.strip() if hh.zip_code else ""
@@ -95,8 +93,12 @@ def main():
     # ── Render PDF ────────────────────────────────────────────────────────────
     photos_dir = os.path.join(BASE, cfg.get("photos_dir", "photos"))
     output_path = args.output or build_output_path(cfg)
+    
+    # Add _booklet suffix if needed
+    if args.booklet and not args.output:
+        output_path = output_path.replace(".pdf", "_booklet.pdf")
 
-    render(households, photos_dir, output_path, cfg)
+    render(households, photos_dir, output_path, cfg, booklet_mode=args.booklet)
 
     print(f"\n✨  Done!  →  {output_path}\n")
 

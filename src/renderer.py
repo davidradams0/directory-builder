@@ -84,12 +84,12 @@ def rrect(c: canvas.Canvas, x, y, w, h, r=6, fc=None, sc=None, sw=0.5):
 
 
 def draw_circle_image(c: canvas.Canvas, img_buf: io.BytesIO,
-                       cx: float, cy: float, r: float):
+                       cx: float, cy: float, r: float, booklet_mode: bool = False):
     """Draw an image clipped to a circle."""
     c.saveState()
-    # Gold ring
+    # Ring
     p = c.beginPath(); p.circle(cx, cy, r + 1.8)
-    c.setFillColor(GOLD_LT); c.drawPath(p, fill=1, stroke=0)
+    c.setFillColor(colors.lightgrey if booklet_mode else GOLD_LT); c.drawPath(p, fill=1, stroke=0)
     # Clip to circle
     p = c.beginPath(); p.circle(cx, cy, r)
     c.clipPath(p, fill=0, stroke=0)
@@ -100,18 +100,18 @@ def draw_circle_image(c: canvas.Canvas, img_buf: io.BytesIO,
 
 
 def draw_family_photo_box(c: canvas.Canvas, x, y, w, h,
-                           img_buf: Optional[io.BytesIO] = None):
+                           img_buf: Optional[io.BytesIO] = None,
+                           booklet_mode: bool = False):
     """Draw the family photo box — real image if available, placeholder if not."""
     rrect(c, x, y, w, h, r=5, fc=GHOST, sc=STONE_LT, sw=0.6)
     if img_buf:
         c.saveState()
         reader = ImageReader(img_buf)
-        # Clip to the rounded rect area (approximate with inner rect for simplicity)
         c.drawImage(reader, x + 1, y + 1, width=w - 2, height=h - 2,
                     preserveAspectRatio=False, mask="auto")
         c.restoreState()
     else:
-        # Placeholder — camera lens icon
+        # Placeholder
         cx = x + w / 2
         cy = y + h / 2 + 0.04 * inch
         cr = min(w, h) * 0.20
@@ -121,11 +121,12 @@ def draw_family_photo_box(c: canvas.Canvas, x, y, w, h,
         p = c.beginPath(); p.circle(cx, cy, cr * 0.62)
         c.setFillColor(STONE_LT); c.drawPath(p, fill=1, stroke=0)
         c.setFont("IR", 6.5); c.setFillColor(STONE)
-        c.drawCentredString(cx, y + 0.12 * inch, "family photo")
+        c.drawCentredString(cx, y + 0.12 * inch, "photo")
         c.restoreState()
 
 
-def page_bg(c: canvas.Canvas, page_w, page_h):
+def page_bg(c: canvas.Canvas, page_w, page_h, booklet_mode: bool = False):
+    if booklet_mode: return
     c.saveState()
     c.setFillColor(BG)
     c.rect(0, 0, page_w, page_h, fill=1, stroke=0)
@@ -133,29 +134,35 @@ def page_bg(c: canvas.Canvas, page_w, page_h):
 
 
 def draw_header(c: canvas.Canvas, pg: int, org_name: str, year: str,
-                page_w, page_h, margin):
+                page_w, page_h, margin, booklet_mode: bool = False):
     c.saveState()
-    c.setFillColor(GOLD)
-    c.rect(0, page_h - 0.055*inch, page_w, 0.055*inch, fill=1, stroke=0)
-    c.setFillColor(WHITE)
-    c.rect(0, page_h - 0.50*inch, page_w, 0.445*inch, fill=1, stroke=0)
-    c.setFont("PF", 10); c.setFillColor(CHARCOAL)
-    c.drawString(margin, page_h - 0.32*inch, org_name)
-    c.setFont("IR", 8.5); c.setFillColor(STONE)
-    c.drawRightString(page_w - margin, page_h - 0.32*inch,
-                      f"Member Directory  ·  {year}  ·  {pg}")
-    c.setStrokeColor(GHOST); c.setLineWidth(0.5)
-    c.line(margin, page_h - 0.50*inch, page_w - margin, page_h - 0.50*inch)
+    if booklet_mode:
+        c.setStrokeColor(colors.black); c.setLineWidth(0.8)
+        c.line(margin, page_h - 0.45*inch, page_w - margin, page_h - 0.45*inch)
+        c.setFont("PF", 9); c.setFillColor(colors.black)
+        c.drawString(margin, page_h - 0.35*inch, org_name.upper())
+        c.setFont("IR", 8); c.drawRightString(page_w - margin, page_h - 0.35*inch, f"{pg}")
+    else:
+        c.setFillColor(GOLD)
+        c.rect(0, page_h - 0.055*inch, page_w, 0.055*inch, fill=1, stroke=0)
+        c.setFillColor(WHITE)
+        c.rect(0, page_h - 0.50*inch, page_w, 0.445*inch, fill=1, stroke=0)
+        c.setFont("PF", 10); c.setFillColor(CHARCOAL)
+        c.drawString(margin, page_h - 0.32*inch, org_name)
+        c.setFont("IR", 8.5); c.setFillColor(STONE)
+        c.drawRightString(page_w - margin, page_h - 0.32*inch,
+                          f"Directory · {year} · {pg}")
+        c.setStrokeColor(GHOST); c.setLineWidth(0.5)
+        c.line(margin, page_h - 0.50*inch, page_w - margin, page_h - 0.50*inch)
     c.restoreState()
 
 
-def draw_footer(c: canvas.Canvas, org_name: str, page_w, margin):
+def draw_footer(c: canvas.Canvas, org_name: str, page_w, margin, booklet_mode: bool = False):
     c.saveState()
-    c.setStrokeColor(STONE_LT); c.setLineWidth(0.4)
+    c.setStrokeColor(colors.black if booklet_mode else STONE_LT); c.setLineWidth(0.4)
     c.line(margin, 0.48*inch, page_w - margin, 0.48*inch)
-    c.setFont("IR", 6.8); c.setFillColor(STONE)
-    c.drawCentredString(page_w / 2, 0.26*inch,
-                        f"Confidential — for members only · {org_name}")
+    c.setFont("IR", 6.5); c.setFillColor(colors.black if booklet_mode else STONE)
+    c.drawCentredString(page_w / 2, 0.26*inch, f"Harvest Community Church Directory")
     c.restoreState()
 
 
@@ -170,34 +177,37 @@ def card_height(hh: Household) -> float:
 # ── Draw a single household card ─────────────────────────────────────────────
 
 def draw_card(c: canvas.Canvas, x: float, y_top: float, w: float,
-              hh: Household, photos_dir: str, cfg: dict) -> float:
+              hh: Household, photos_dir: str, cfg: dict, booklet_mode: bool = False) -> float:
     h = card_height(hh)
     y = y_top - h
 
     # Shadow + card body
-    rrect(c, x+2, y-2, w, h, r=7, fc=SHADOW)
-    rrect(c, x, y, w, h, r=7, fc=WHITE)
+    if not booklet_mode:
+        rrect(c, x+2, y-2, w, h, r=7, fc=SHADOW)
+    rrect(c, x, y, w, h, r=7, fc=WHITE, sc=colors.black if booklet_mode else None, sw=0.5)
+    
     # Gold left accent
-    c.saveState()
-    c.setFillColor(GOLD)
-    c.rect(x, y+7, 3, h-14, fill=1, stroke=0)
-    c.restoreState()
+    if not booklet_mode:
+        c.saveState()
+        c.setFillColor(GOLD)
+        c.rect(x, y+7, 3, h-14, fill=1, stroke=0)
+        c.restoreState()
 
     # ── Header: family name + address ────────────────────────────────────────
     ty = y_top - 0.04*inch
     c.saveState()
-    c.setFont("PF", 11.5); c.setFillColor(CHARCOAL)
+    c.setFont("PF", 11.5); c.setFillColor(colors.black if booklet_mode else CHARCOAL)
     c.drawString(x+14, ty - 0.175*inch, hh.display_name)
     ty -= 0.27*inch
 
-    c.setFont("IR", 7.5); c.setFillColor(STONE)
+    c.setFont("IR", 7.5); c.setFillColor(colors.black if booklet_mode else STONE)
     addr_line = hh.address
     if hh.city_state:
         addr_line = f"{hh.address}  ·  {hh.city_state}" if hh.address else hh.city_state
     c.drawString(x+14, ty - 0.12*inch, addr_line)
     ty -= 0.21*inch
 
-    c.setStrokeColor(GHOST); c.setLineWidth(0.5)
+    c.setStrokeColor(colors.lightgrey if booklet_mode else GHOST); c.setLineWidth(0.5)
     c.line(x+10, ty, x+w-10, ty)
     c.restoreState()
 
@@ -211,33 +221,37 @@ def draw_card(c: canvas.Canvas, x: float, y_top: float, w: float,
 
         # Photo / avatar
         if member.show_photo:
-            img_size = int(AVATAR_R * 2 * 3)  # ~3x for quality, will render at AVATAR_R*2
+            img_size = int(AVATAR_R * 2 * 3)
             img_buf = get_member_image(member.member_id, member.initials,
-                                       photos_dir, size=img_size)
-            draw_circle_image(c, img_buf, ax, ay, AVATAR_R)
+                                       photos_dir, size=img_size, grayscale=booklet_mode)
+            draw_circle_image(c, img_buf, ax, ay, AVATAR_R, booklet_mode=booklet_mode)
         else:
-            # Draw initials circle directly
             c.saveState()
+            # Ring
             p = c.beginPath(); p.circle(ax, ay, AVATAR_R + 1.8)
-            c.setFillColor(GOLD_LT); c.drawPath(p, fill=1, stroke=0)
+            c.setFillColor(colors.HexColor("#DDDDDD") if booklet_mode else GOLD_LT)
+            c.drawPath(p, fill=1, stroke=0)
+            # Circle
             p = c.beginPath(); p.circle(ax, ay, AVATAR_R)
-            c.setFillColor(colors.HexColor("#232320")); c.drawPath(p, fill=1, stroke=0)
+            c.setFillColor(colors.HexColor("#333333") if booklet_mode else colors.HexColor("#232320"))
+            c.drawPath(p, fill=1, stroke=0)
+            
             fs = AVATAR_R * 0.68
-            c.setFillColor(CREAM); c.setFont("PF", fs)
+            c.setFillColor(colors.white); c.setFont("PF", fs)
             c.drawCentredString(ax, ay - fs*0.33, member.initials)
             c.restoreState()
 
         tx = ax + AVATAR_R + 10
         c.saveState()
-        c.setFont("PF", 9.5); c.setFillColor(CHARCOAL)
+        c.setFont("PF", 9.5); c.setFillColor(colors.black if booklet_mode else CHARCOAL)
         c.drawString(tx, ay + 0.095*inch, member.full_name)
         if member.cell and cfg.get("show_cell", True):
-            c.setFont("IR", 7.5); c.setFillColor(STONE)
+            c.setFont("IR", 7.5); c.setFillColor(colors.black if booklet_mode else STONE)
             c.drawString(tx, ay - 0.045*inch, member.cell)
         if member.email and cfg.get("show_email", True):
-            c.setFont("IR", 7.0); c.setFillColor(GOLD)
+            c.setFont("IR", 7.0); c.setFillColor(colors.black if booklet_mode else GOLD)
             c.drawString(tx, ay - 0.165*inch, member.email)
-        c.setStrokeColor(GHOST); c.setLineWidth(0.3)
+        c.setStrokeColor(colors.lightgrey if booklet_mode else GHOST); c.setLineWidth(0.3)
         c.line(x+10, row_y, x+w-10, row_y)
         c.restoreState()
 
@@ -248,17 +262,17 @@ def draw_card(c: canvas.Canvas, x: float, y_top: float, w: float,
         photo_x = x + w - photo_w - 10
         photo_y = row_y - CHILD_H + (CHILD_H - photo_h) / 2
 
-        # Try real family photo first
         fam_img = get_family_image(hh.household_id, photos_dir,
                                    width=int(photo_w * 3),
-                                   height=int(photo_h * 3))
-        draw_family_photo_box(c, photo_x, photo_y, photo_w, photo_h, fam_img)
+                                   height=int(photo_h * 3),
+                                   grayscale=booklet_mode)
+        draw_family_photo_box(c, photo_x, photo_y, photo_w, photo_h, fam_img, booklet_mode=booklet_mode)
 
         c.saveState()
-        c.setFont("PFI", 7.8); c.setFillColor(STONE)
+        c.setFont("PFI", 7.8); c.setFillColor(colors.black if booklet_mode else STONE)
         c.drawString(x+14, row_y - 0.22*inch, "Children")
         names = ", ".join(m.first_name for m in hh.children)
-        c.setFont("IR", 8.0); c.setFillColor(CHARCOAL)
+        c.setFont("IR", 8.0); c.setFillColor(colors.black if booklet_mode else CHARCOAL)
         c.drawString(x+14, row_y - 0.38*inch, names)
         c.restoreState()
 
@@ -268,11 +282,36 @@ def draw_card(c: canvas.Canvas, x: float, y_top: float, w: float,
 # ── Cover page ────────────────────────────────────────────────────────────────
 
 def draw_cover(c: canvas.Canvas, cfg: dict, households: List[Household],
-               page_w, page_h, margin):
+               page_w, page_h, margin, booklet_mode: bool = False):
     org   = cfg.get("org_name", "Member Directory")
     year  = cfg.get("directory_year", str(date.today().year))
     total = sum(len(h.members) for h in households)
-    zones = len(set(h.zone for h in households if h.zone))
+
+    if booklet_mode:
+        c.saveState()
+        c.setStrokeColor(colors.black); c.setLineWidth(1.5)
+        c.rect(margin, margin, page_w - 2*margin, page_h - 2*margin)
+        
+        # Wrap the church name if it's too long for 5.5"
+        from reportlab.lib.utils import simpleSplit
+        lines = simpleSplit(org.upper(), "PF", 20, page_w - 2*margin - 0.4*inch)
+        
+        c.setFont("PF", 20); c.setFillColor(colors.black)
+        curr_y = page_h - 2.5*inch
+        for line in lines:
+            c.drawCentredString(page_w/2, curr_y, line)
+            curr_y -= 0.3*inch
+            
+        c.setFont("PFI", 14)
+        c.drawCentredString(page_w/2, curr_y - 0.2*inch, "Member Directory")
+        c.setFont("IR", 12)
+        c.drawCentredString(page_w/2, curr_y - 0.7*inch, year)
+        
+        c.setFont("IR", 8)
+        c.drawCentredString(page_w/2, 2.0*inch, f"{len(households)} Households · {total} Members")
+        c.drawCentredString(page_w/2, 1.7*inch, "Private & Confidential")
+        c.restoreState()
+        return
 
     c.saveState()
     c.setFillColor(DARK_COVER)
@@ -309,7 +348,7 @@ def draw_cover(c: canvas.Canvas, cfg: dict, households: List[Household],
 
     stats = [("Households", str(len(households))),
              ("Members",    str(total)),
-             ("Areas",      str(max(zones, 1)))]
+             ("Areas",      "Local")]
     for i, (label, val) in enumerate(stats):
         sx = margin + (page_w - 2*margin)/6 + i*(page_w - 2*margin)/3
         c.setFont("PF", 26); c.setFillColor(CREAM)
@@ -351,13 +390,14 @@ def draw_cover(c: canvas.Canvas, cfg: dict, households: List[Household],
 
 def draw_directory_pages(c: canvas.Canvas, households: List[Household],
                          photos_dir: str, cfg: dict,
-                         page_w, page_h, margin, pg: list):
+                         page_w, page_h, margin, pg: list, booklet_mode: bool = False):
     col_gap = 0.22*inch
-    col_w   = (page_w - 2*margin - col_gap) / 2
-    col_xs  = [margin, margin + col_w + col_gap]
+    cols_n  = 1 if booklet_mode else 2
+    col_w   = (page_w - 2*margin - (col_gap if cols_n > 1 else 0)) / cols_n
+    col_xs  = [margin] if cols_n == 1 else [margin, margin + col_w + col_gap]
 
-    top_y    = page_h - 0.68*inch
-    bottom_y = 0.62*inch
+    top_y    = page_h - 0.65*inch
+    bottom_y = 0.65*inch
 
     col, cy, last_letter = 0, top_y, ""
     org  = cfg.get("org_name", "")
@@ -365,17 +405,17 @@ def draw_directory_pages(c: canvas.Canvas, households: List[Household],
 
     def next_col():
         nonlocal col, cy
-        if col == 0:
-            col = 1; cy = top_y
+        if cols_n > 1 and col < cols_n - 1:
+            col += 1; cy = top_y
         else:
-            draw_footer(c, org, page_w, margin)
+            draw_footer(c, org, page_w, margin, booklet_mode=booklet_mode)
             c.showPage(); pg[0] += 1
-            page_bg(c, page_w, page_h)
-            draw_header(c, pg[0], org, year, page_w, page_h, margin)
+            page_bg(c, page_w, page_h, booklet_mode=booklet_mode)
+            draw_header(c, pg[0], org, year, page_w, page_h, margin, booklet_mode=booklet_mode)
             col = 0; cy = top_y
 
-    page_bg(c, page_w, page_h)
-    draw_header(c, pg[0], org, year, page_w, page_h, margin)
+    page_bg(c, page_w, page_h, booklet_mode=booklet_mode)
+    draw_header(c, pg[0], org, year, page_w, page_h, margin, booklet_mode=booklet_mode)
 
     sorted_hh = sorted(households, key=lambda h: h.sort_key)
 
@@ -391,92 +431,94 @@ def draw_directory_pages(c: canvas.Canvas, households: List[Household],
 
         if letter != last_letter:
             c.saveState()
-            c.setFont("PF", 11); c.setFillColor(STONE)
+            c.setFont("PF", 11); c.setFillColor(colors.black if booklet_mode else STONE)
             c.drawString(x, cy - 0.24*inch, letter)
-            c.setStrokeColor(GOLD); c.setLineWidth(0.5)
+            c.setStrokeColor(colors.black if booklet_mode else GOLD); c.setLineWidth(0.8 if booklet_mode else 0.5)
             c.line(x+18, cy - 0.19*inch, x + col_w, cy - 0.19*inch)
             c.restoreState()
             cy -= 0.34*inch
             last_letter = letter
 
-        used = draw_card(c, x, cy, col_w, hh, photos_dir, cfg)
+        used = draw_card(c, x, cy, col_w, hh, photos_dir, cfg, booklet_mode=booklet_mode)
         cy -= used
 
-    draw_footer(c, org, page_w, margin)
+    draw_footer(c, org, page_w, margin, booklet_mode=booklet_mode)
 
 
 # ── Geographic appendix ───────────────────────────────────────────────────────
 
 def draw_appendix(c: canvas.Canvas, households: List[Household],
-                  cfg: dict, page_w, page_h, margin, pg: list):
+                  cfg: dict, page_w, page_h, margin, pg: list, booklet_mode: bool = False):
     org  = cfg.get("org_name", "")
     year = cfg.get("directory_year", "")
 
     c.showPage(); pg[0] += 1
-    page_bg(c, page_w, page_h)
-    draw_header(c, pg[0], org, year, page_w, page_h, margin)
+    page_bg(c, page_w, page_h, booklet_mode=booklet_mode)
+    draw_header(c, pg[0], org, year, page_w, page_h, margin, booklet_mode=booklet_mode)
 
     ty = page_h - 0.84*inch
     c.saveState()
-    c.setFont("PF", 19); c.setFillColor(CHARCOAL)
+    c.setFont("PF", 19 if not booklet_mode else 16); c.setFillColor(colors.black if booklet_mode else CHARCOAL)
     c.drawString(margin, ty, "Geographic Appendix")
     ty -= 0.26*inch
-    c.setFont("PFI", 10); c.setFillColor(STONE)
-    c.drawString(margin, ty, "Members organized by neighborhood proximity")
+    c.setFont("PFI", 10); c.setFillColor(colors.black if booklet_mode else STONE)
+    c.drawString(margin, ty, "Members organized by neighborhood")
     ty -= 0.08*inch
-    c.setStrokeColor(GOLD); c.setLineWidth(0.8)
+    c.setStrokeColor(colors.black if booklet_mode else GOLD); c.setLineWidth(1 if booklet_mode else 0.8)
     c.line(margin, ty, page_w - margin, ty)
-    ty -= 0.14*inch
-    c.setFont("IR", 7.5); c.setFillColor(STONE_LT)
-    c.drawString(margin, ty, "Zones determined automatically via ZIP code proximity clustering — no manual configuration required.")
     ty -= 0.38*inch
     c.restoreState()
 
-    # Build zone map
+    bottom_y = 0.85 * inch
+
     zone_map: Dict[str, List[Household]] = {}
     for hh in households:
         zone_map.setdefault(hh.zone or "Other", []).append(hh)
 
     zone_color_map = {
-        zone: ZONE_PALETTE[i % len(ZONE_PALETTE)]
+        zone: (colors.black if booklet_mode else ZONE_PALETTE[i % len(ZONE_PALETTE)])
         for i, zone in enumerate(sorted(zone_map.keys()))
     }
 
-    bottom_y = 0.85 * inch
-
     for zone in sorted(zone_map.keys()):
         members = sorted(zone_map[zone], key=lambda h: h.sort_key)
-        zc = zone_color_map[zone]
+        
+        # Soften the header bar: Light grey instead of heavy black
+        zc = colors.HexColor("#EEEEEE") if booklet_mode else zone_color_map.get(zone, colors.black)
 
-        # Check for space before zone header
         if ty < bottom_y + 0.6 * inch:
-            draw_footer(c, org, page_w, margin)
+            draw_footer(c, org, page_w, margin, booklet_mode=booklet_mode)
             c.showPage(); pg[0] += 1
-            page_bg(c, page_w, page_h)
-            draw_header(c, pg[0], org, year, page_w, page_h, margin)
+            page_bg(c, page_w, page_h, booklet_mode=booklet_mode)
+            draw_header(c, pg[0], org, year, page_w, page_h, margin, booklet_mode=booklet_mode)
             ty = page_h - 0.84 * inch
 
         c.saveState()
         c.setFillColor(zc)
-        c.rect(margin, ty - 0.22*inch, 3.5, 0.28*inch, fill=1, stroke=0)
-        c.setFont("ISB", 9); c.setFillColor(zc)
-        c.drawString(margin + 12, ty - 0.15*inch, zone.upper())
-        ty -= 0.32*inch
+        bar_h = 0.28 * inch
+        # Draw the bar
+        c.rect(margin, ty - bar_h, page_w - 2*margin, bar_h, fill=1, stroke=0)
+        
+        # Vertically center the text in the bar
+        text_y = ty - (bar_h / 2) - 3
+        
+        c.setFont("ISB", 9); c.setFillColor(colors.black)
+        c.drawString(margin + 12, text_y, zone.upper())
+        
+        # Add padding below the bar
+        ty -= (bar_h + 0.18 * inch)
 
         for hh in members:
-            # Check for space before member row
             if ty < bottom_y:
-                c.restoreState() # Restore current zone state
-                draw_footer(c, org, page_w, margin)
+                c.restoreState()
+                draw_footer(c, org, page_w, margin, booklet_mode=booklet_mode)
                 c.showPage(); pg[0] += 1
-                page_bg(c, page_w, page_h)
-                draw_header(c, pg[0], org, year, page_w, page_h, margin)
+                page_bg(c, page_w, page_h, booklet_mode=booklet_mode)
+                draw_header(c, pg[0], org, year, page_w, page_h, margin, booklet_mode=booklet_mode)
                 ty = page_h - 0.84 * inch
-                
-                # Re-apply zone label on new page
                 c.saveState()
                 c.setFillColor(zc)
-                c.setFont("ISB", 7); c.setFillColor(zc)
+                c.setFont("ISB", 7); c.setFillColor(colors.white if booklet_mode else zc)
                 c.drawString(margin + 12, ty - 0.15*inch, f"{zone.upper()} (CONTINUED)")
                 ty -= 0.32*inch
 
@@ -485,54 +527,111 @@ def draw_appendix(c: canvas.Canvas, households: List[Household],
             firsts = " & ".join(m.first_name for m in adults[:2])
             display = f"{last}, {firsts}" if firsts else last
 
-            c.setFont("IM", 8.5); c.setFillColor(CHARCOAL)
+            c.setFont("IM", 8.5); c.setFillColor(colors.black)
             c.drawString(margin + 12, ty, display)
-            c.setFont("IR", 8); c.setFillColor(STONE)
+            c.setFont("IR", 8); c.setFillColor(colors.black if booklet_mode else STONE)
             addr = hh.address
             if hh.city_state:
-                addr = f"{addr}  ·  {hh.city_state}" if addr else hh.city_state
-            c.drawString(margin + 2.1*inch, ty, addr)
-            c.setStrokeColor(GHOST); c.setLineWidth(0.3)
+                addr = f"{addr} · {hh.city_state}" if addr else hh.city_state
+            
+            c.drawRightString(page_w - margin, ty, addr)
+            
+            c.setStrokeColor(colors.lightgrey if booklet_mode else GHOST); c.setLineWidth(0.3)
             c.line(margin+12, ty - 0.05*inch, page_w - margin, ty - 0.05*inch)
             ty -= 0.22*inch
 
         ty -= 0.2*inch
         c.restoreState()
 
-    draw_footer(c, org, page_w, margin)
+    draw_footer(c, org, page_w, margin, booklet_mode=booklet_mode)
 
-
-# ── Main render entry point ───────────────────────────────────────────────────
 
 def render(households: List[Household], photos_dir: str,
-           output_path: str, cfg: dict) -> str:
-    """Render the full PDF and return the output path."""
+           output_path: str, cfg: dict, booklet_mode: bool = False) -> str:
+    """Render the full PDF (Digital or Imposed Booklet)."""
 
-    size_key = cfg.get("page_size", "letter").lower()
-    page_size = A4 if size_key == "a4" else letter
-    page_w, page_h = page_size
-    margin = 0.62*inch
+    if booklet_mode:
+        # We render to a temporary buffer first to get the individual pages,
+        # then we impose them onto the final Landscape sheets.
+        tmp_buffer = io.BytesIO()
+        # Booklet pages are 5.5 x 8.5
+        b_size = (5.5 * inch, 8.5 * inch)
+        c = canvas.Canvas(tmp_buffer, pagesize=b_size)
+        margin = 0.45 * inch
+        
+        org  = cfg.get("org_name", "Directory")
+        year = cfg.get("directory_year", "2026")
+        
+        # 1. Draw individual booklet pages to buffer
+        draw_cover(c, cfg, households, 5.5*inch, 8.5*inch, margin, booklet_mode=True)
+        c.showPage()
+        pg = [2]
+        draw_directory_pages(c, households, photos_dir, cfg, 5.5*inch, 8.5*inch, margin, pg, booklet_mode=True)
+        draw_appendix(c, households, cfg, 5.5*inch, 8.5*inch, margin, pg, booklet_mode=True)
+        
+        # Pad to multiple of 4 in ReportLab
+        while pg[0] % 4 != 0:
+            c.showPage()
+            pg[0] += 1
+            
+        c.save()
+        
+        # 2. Re-read the buffer and impose 2-up on Landscape 11x8.5
+        from pdfrw import PdfReader, PdfWriter, PageMerge
+        
+        tmp_buffer.seek(0)
+        reader = PdfReader(tmp_buffer)
+        pages = reader.pages
+            
+        num_pages = len(pages)
+        output = PdfWriter()
+        
+        # Booklet Imposition Math
+        # For 8 pages: (8,1), (2,7), (6,3), (4,5)
+        for i in range(num_pages // 2):
+            # Create a new landscape page
+            new_page = PageMerge()
+            
+            if i % 2 == 0: # Front of sheet
+                p_left_idx = num_pages - 1 - i
+                p_right_idx = i
+            else: # Back of sheet
+                p_left_idx = i
+                p_right_idx = num_pages - 1 - i
+            
+            p_left = pages[p_left_idx]
+            p_right = pages[p_right_idx]
+            
+            # Place them side by side
+            p_left_obj = new_page.add(p_left)[0]
+            p_left_obj.x = 0
+            
+            p_right_obj = new_page.add(p_right)[0]
+            p_right_obj.x = 5.5 * inch
+            
+            # Add to final PDF
+            res_page = new_page.render()
+            output.addpage(res_page)
+            
+        with open(output_path, "wb") as f:
+            output.write(f)
+            
+    else:
+        # Standard Digital Layout
+        size_key = cfg.get("page_size", "letter").lower()
+        page_size = A4 if size_key == "a4" else letter
+        margin = 0.62 * inch
+        page_w, page_h = page_size
+        
+        c = canvas.Canvas(output_path, pagesize=page_size)
+        org  = cfg.get("org_name", "Member Directory")
+        year = cfg.get("directory_year", str(date.today().year))
+        
+        draw_cover(c, cfg, households, page_w, page_h, margin)
+        c.showPage()
+        pg = [2]
+        draw_directory_pages(c, households, photos_dir, cfg, page_w, page_h, margin, pg)
+        draw_appendix(c, households, cfg, page_w, page_h, margin, pg)
+        c.save()
 
-    print(f"  🖨️   Rendering PDF...")
-
-    c = canvas.Canvas(output_path, pagesize=page_size)
-    org  = cfg.get("org_name", "Member Directory")
-    year = cfg.get("directory_year", str(date.today().year))
-    c.setTitle(f"{org} — Member Directory {year}")
-    c.setAuthor("Directory Builder")
-
-    # Cover
-    draw_cover(c, cfg, households, page_w, page_h, margin)
-
-    # Directory pages
-    c.showPage()
-    pg = [2]
-    draw_directory_pages(c, households, photos_dir, cfg,
-                         page_w, page_h, margin, pg)
-
-    # Appendix
-    draw_appendix(c, households, cfg, page_w, page_h, margin, pg)
-
-    c.save()
-    print(f"  ✅  PDF saved → {output_path}")
     return output_path
