@@ -17,6 +17,12 @@ ALIASES: Dict[str, str] = {
     # household_id
     "household_id": "household_id", "hhid": "household_id", "hh_id": "household_id",
     "family_id": "household_id",
+    # serving on the elders & staff page
+    "serving_group": "serving_group", "serving": "serving_group",
+    "staff_elder": "serving_group", "elder_staff": "serving_group",
+    "serving_title": "serving_title", "serving_role": "serving_title",
+    "title": "serving_title", "position": "serving_title",
+    "serving_order": "serving_order",
     # member_id
     "member_id": "member_id", "id": "member_id", "member id": "member_id",
     # name
@@ -107,22 +113,59 @@ def load_data(filepath: str) -> pd.DataFrame:
     return df
 
 
+# Accepted spellings for the serving_group column, normalised to elder/staff.
+_SERVING_ALIASES = {
+    "elder": "elder", "elders": "elder", "e": "elder",
+    "staff": "staff", "s": "staff",
+    # pastors have no section of their own — they list under staff with a title
+    "pastor": "staff", "pastors": "staff",
+}
+
+
+def _s(val, default: str = "") -> str:
+    """String cell -> stripped str. pandas turns blank cells into NaN, which
+    str() would render as the literal 'nan'."""
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return default
+    out = str(val).strip()
+    return default if out.lower() == "nan" else out
+
+
+def _serving_group(val) -> str:
+    """Normalise a serving_group cell to 'elder', 'staff', or ''."""
+    if val is None or (isinstance(val, float) and pd.isna(val)):
+        return ""
+    return _SERVING_ALIASES.get(str(val).strip().lower(), "")
+
+
+def _to_int(val, default: int = 0) -> int:
+    try:
+        if val is None or (isinstance(val, float) and pd.isna(val)) or str(val).strip() == "":
+            return default
+        return int(float(val))
+    except (TypeError, ValueError):
+        return default
+
+
 def _build_member(row: pd.Series, cfg: dict) -> Member:
     is_child = _to_bool(row.get("is_child"), default=False)
     show_photo_default = (not is_child) or cfg.get("show_children_photos", False)
 
     return Member(
-        member_id=str(row.get("member_id", "")).strip(),
-        first_name=str(row.get("first_name", "")).strip(),
-        last_name=str(row.get("last_name", "")).strip(),
-        role=str(row.get("role", "Adult")).strip().title(),
-        cell=str(row.get("cell", "")).strip() if not pd.isna(row.get("cell", "")) else "",
-        email=str(row.get("email", "")).strip() if not pd.isna(row.get("email", "")) else "",
-        birthdate=str(row.get("birthdate", "")).strip() if not pd.isna(row.get("birthdate", "")) else "",
+        member_id=_s(row.get("member_id")),
+        first_name=_s(row.get("first_name")),
+        last_name=_s(row.get("last_name")),
+        role=_s(row.get("role"), "Adult").title(),
+        cell=_s(row.get("cell")),
+        email=_s(row.get("email")),
+        birthdate=_s(row.get("birthdate")),
         is_child=is_child,
         show_photo=_to_bool(row.get("show_photo"), default=show_photo_default),
         active=_to_bool(row.get("active"), default=True),
         include_in_directory=_to_bool(row.get("include_in_directory"), default=True),
+        serving_group=_serving_group(row.get("serving_group")),
+        serving_title=_s(row.get("serving_title")),
+        serving_order=_to_int(row.get("serving_order"), default=0),
     )
 
 
@@ -130,10 +173,10 @@ def _build_household(hh_id: str, rows: pd.DataFrame, cfg: dict) -> Household:
     first = rows.iloc[0]
     hh = Household(
         household_id=hh_id,
-        address=str(first.get("address", "")).strip() if not pd.isna(first.get("address", "")) else "",
-        city=str(first.get("city", "")).strip() if not pd.isna(first.get("city", "")) else "",
-        state=str(first.get("state", "")).strip() if not pd.isna(first.get("state", "")) else "",
-        zip_code=str(first.get("zip_code", "")).strip() if not pd.isna(first.get("zip_code", "")) else "",
+        address=_s(first.get("address")),
+        city=_s(first.get("city")),
+        state=_s(first.get("state")),
+        zip_code=_s(first.get("zip_code")),
     )
     for _, row in rows.iterrows():
         member = _build_member(row, cfg)
@@ -151,7 +194,17 @@ def parse(filepath: str, cfg: dict) -> List[Household]:
     if "active" in df.columns:
         df = df[df["active"].apply(lambda v: _to_bool(v, True))]
     if "include_in_directory" in df.columns:
-        df = df[df["include_in_directory"].apply(lambda v: _to_bool(v, True))]
+        keep = df["include_in_directory"].apply(lambda v: _to_bool(v, True))
+        # An elder or staff member who opted out of the directory would otherwise
+        # disappear from the leadership page with no explanation. Respect the
+        # opt-out, but never silently.
+        if "serving_group" in df.columns:
+            dropped = df[~keep & df["serving_group"].apply(lambda v: bool(_serving_group(v)))]
+            for _, r in dropped.iterrows():
+                print(f"  ⚠️   {r.get('first_name','?')} {r.get('last_name','?')} is tagged "
+                      f"serving_group={_serving_group(r.get('serving_group'))} but has "
+                      f"include_in_directory=FALSE — omitted from the elders & staff page")
+        df = df[keep]
 
     households: List[Household] = []
     for hh_id, group in df.groupby("household_id", sort=False):

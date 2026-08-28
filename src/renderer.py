@@ -17,7 +17,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.utils import ImageReader
 
 from .models import Household, Member
-from .photos import get_member_image, get_family_image
+from .photos import get_member_image, get_family_image, load_crops, px
+from .almanac_render import render_almanac
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_DIR = os.path.join(BASE, "assets", "fonts")
@@ -221,9 +222,10 @@ def draw_card(c: canvas.Canvas, x: float, y_top: float, w: float,
 
         # Photo / avatar
         if member.show_photo:
-            img_size = int(AVATAR_R * 2 * 3)
+            img_size = px(AVATAR_R * 2)
             img_buf = get_member_image(member.member_id, member.initials,
-                                       photos_dir, size=img_size, grayscale=booklet_mode)
+                                       photos_dir, size=img_size, grayscale=booklet_mode,
+                                       crops=cfg.get("_crops", {}))
             draw_circle_image(c, img_buf, ax, ay, AVATAR_R, booklet_mode=booklet_mode)
         else:
             c.saveState()
@@ -263,9 +265,10 @@ def draw_card(c: canvas.Canvas, x: float, y_top: float, w: float,
         photo_y = row_y - CHILD_H + (CHILD_H - photo_h) / 2
 
         fam_img = get_family_image(hh.household_id, photos_dir,
-                                   width=int(photo_w * 3),
-                                   height=int(photo_h * 3),
-                                   grayscale=booklet_mode)
+                                   width=px(photo_w),
+                                   height=px(photo_h),
+                                   grayscale=booklet_mode,
+                                   crops=cfg.get("_crops", {}))
         draw_family_photo_box(c, photo_x, photo_y, photo_w, photo_h, fam_img, booklet_mode=booklet_mode)
 
         c.saveState()
@@ -548,9 +551,14 @@ def draw_appendix(c: canvas.Canvas, households: List[Household],
 
 def render(households: List[Household], photos_dir: str,
            output_path: str, cfg: dict, booklet_mode: bool = False) -> str:
-    """Render the full PDF (Digital or Imposed Booklet)."""
+    """Render the full PDF (Almanac digital layout, or Imposed B&W Booklet)."""
+
+    if not booklet_mode:
+        # Standard digital layout — the "Almanac" design.
+        return render_almanac(households, photos_dir, output_path, cfg)
 
     if booklet_mode:
+        cfg = {**cfg, "_crops": load_crops(cfg.get("photo_crops_file", ""))}
         # We render to a temporary buffer first to get the individual pages,
         # then we impose them onto the final Landscape sheets.
         tmp_buffer = io.BytesIO()
@@ -615,23 +623,5 @@ def render(households: List[Household], photos_dir: str,
             
         with open(output_path, "wb") as f:
             output.write(f)
-            
-    else:
-        # Standard Digital Layout
-        size_key = cfg.get("page_size", "letter").lower()
-        page_size = A4 if size_key == "a4" else letter
-        margin = 0.62 * inch
-        page_w, page_h = page_size
-        
-        c = canvas.Canvas(output_path, pagesize=page_size)
-        org  = cfg.get("org_name", "Member Directory")
-        year = cfg.get("directory_year", str(date.today().year))
-        
-        draw_cover(c, cfg, households, page_w, page_h, margin)
-        c.showPage()
-        pg = [2]
-        draw_directory_pages(c, households, photos_dir, cfg, page_w, page_h, margin, pg)
-        draw_appendix(c, households, cfg, page_w, page_h, margin, pg)
-        c.save()
 
     return output_path

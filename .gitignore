@@ -2,6 +2,16 @@
 data/
 photos/
 output/
+# Source spreadsheets often land outside data/ (e.g. repo root)
+*.numbers
+*.xlsx
+*.csv
+# ZIP centroid tables are reference data, not PII
+!assets/*.csv
+
+# Dummy fixtures (third-party press-kit images, generated PDFs)
+dummy/
+dummy headshots/
 
 # Python environment & cache
 __pycache__/

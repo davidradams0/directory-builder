@@ -47,6 +47,7 @@ def main():
     parser = argparse.ArgumentParser(description="Member Directory PDF Builder")
     parser.add_argument("--data",   help="Path to CSV or Excel data file")
     parser.add_argument("--output", help="Output PDF path (overrides settings.yaml)")
+    parser.add_argument("--photos", help="Photos directory (overrides settings.yaml)")
     parser.add_argument("--open",   action="store_true", help="Open the PDF when done (macOS)")
     parser.add_argument("--booklet", action="store_true", help="Generate a B&W Half-Letter booklet")
     parser.add_argument("--download-zip-db", action="store_true", help="Download the ZIP centroid database")
@@ -91,7 +92,7 @@ def main():
     print(f"  🗺️   Organized into {len(set(h.zone for h in households))} City/ZIP groups")
 
     # ── Render PDF ────────────────────────────────────────────────────────────
-    photos_dir = os.path.join(BASE, cfg.get("photos_dir", "photos"))
+    photos_dir = args.photos or os.path.join(BASE, cfg.get("photos_dir", "photos"))
     output_path = args.output or build_output_path(cfg)
     
     # Add _booklet suffix if needed

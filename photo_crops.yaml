@@ -1,0 +1,36 @@
+# ──────────────────────────────────────────────
+# Per-photo crop overrides
+# ──────────────────────────────────────────────
+#
+# Without an entry here a photo is centre-cropped at the widest zoom that fits
+# — which is what made faces small. Add an entry to override that.
+#
+#   <household_id or member_id>:
+#     zoom:  1.0 = widest crop that fits (the default). Higher = tighter.
+#     focal: [x%, y%] — the point in the SOURCE photo the crop centres on.
+#            [50, 50] is dead centre. Lower y% = higher up the frame, which is
+#            usually where faces are.
+#
+# The crop window is clamped to the image edges, so an extreme focal will slide
+# up against the border rather than pull in empty space.
+#
+# Source photos are typically 6000px+ wide against a 2.16in print box, so zoom
+# up to about 10x still holds 300 dpi. Zoom freely — you will run out of taste
+# long before you run out of pixels.
+#
+# Keys are matched against household_id for family photos and member_id for
+# portraits. Unknown keys are ignored; malformed entries warn and fall back to
+# a centre crop rather than failing the build.
+
+# ── Examples — delete these and add your own ──────────────────────────────
+#
+# H004:
+#   zoom: 2.4
+#   focal: [48, 34]      # tight on the faces, high in the frame
+#
+# H007:
+#   zoom: 1.8
+#   focal: [62, 30]      # family stood right of frame
+#
+# H012:
+#   zoom: 1.0            # framed fine as shot — no change

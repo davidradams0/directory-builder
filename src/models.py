@@ -16,6 +16,11 @@ class Member:
     email: str = ""
     birthdate: str = ""
     is_child: bool = False
+    # Serving on the elders & staff page. Separate from `role`, which is the
+    # member's position within their household and drives card ordering.
+    serving_group: str = ""      # "elder" | "staff" | "" (not serving)
+    serving_title: str = ""      # display title; defaults to the group label
+    serving_order: int = 0       # optional manual ordering within a group
     show_photo: bool = True
     active: bool = True
     include_in_directory: bool = True
@@ -28,6 +33,11 @@ class Member:
     def initials(self) -> str:
         parts = [self.first_name[:1], self.last_name[:1]]
         return "".join(p for p in parts if p).upper()
+
+    @property
+    def serving_label(self) -> str:
+        """Title shown on the elders & staff page."""
+        return self.serving_title or self.serving_group.title()
 
     @property
     def sort_order(self) -> int:

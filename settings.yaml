@@ -21,10 +21,6 @@ data_file: "members.csv"      # only used when data_mode is "fixed"
 # PDF output filename. Use {year} and {date} placeholders.
 output_filename: "directory_{year}_{date}.pdf"
 
-# Page layout
-page_size: "letter"           # letter | A4
-columns: 2
-
 # Sort order for main directory
 sort_by: "last_name"          # last_name | household_id
 
@@ -37,5 +33,68 @@ show_children_photos: false   # show photos for members with is_child=TRUE
 show_email: true
 show_cell: true
 
-# Cover page logo (optional — leave blank to omit)
+# Per-photo crop overrides (optional). See photo_crops.yaml for the format.
+# Leave blank to centre-crop every photo (the old behaviour).
+# NOTE: keys are household_id / member_id from your CSV. If those are real names
+# rather than opaque IDs, move this file into data/ so it stays gitignored.
+photo_crops_file: "photo_crops.yaml"
+
+# Cover page logo (optional — leave blank to omit; used by --booklet only)
 logo: ""                      # e.g. "assets/logo.png"
+
+# ──────────────────────────────────────────────
+# Almanac design (the standard, non-booklet PDF)
+# ──────────────────────────────────────────────
+
+# Marks used on the cover, welcome banner, and page headers.
+logo_circle: "assets/HCC_Circle_Sand.png"
+logo_horizontal: "assets/HCC_Horizontal_Green_tight.png"
+
+# Welcome page (p2) — free-text intro from church leadership.
+welcome:
+  eyebrow: "Welcome"
+  headline: "A book of names, so we can pray for each other by name."
+  paragraphs:
+    - "Friends — this directory exists for one reason: to make it easier to know and be known. A name you can't picture is a name you probably won't call."
+    - "So use it. Put a household on your calendar. Take a meal. Learn the kids' names before you learn the parents'. Keep it in the glovebox, not the bookshelf."
+    - "And treat it the way you'd want yours treated — it's a household list, not a mailing list."
+  signoff_name: "Pastor's name here"
+  signoff_role: "Lead Pastor"
+  how_to_use:
+    - "Households are alphabetical by last name; single members are listed the same way."
+    - "Phone numbers are cells. Emails run under each name."
+    - "Kids' first names sit at the bottom of each entry."
+    - "Know the first name but not the family? Use the index of names."
+    - "Looking for someone nearby? Check the city & ZIP index."
+
+# Elders & staff page (p3).
+#
+# People come from the member CSV — tag them with two columns:
+#   serving_group: elder | staff        (blank = not on this page)
+#   serving_title: "Lead Pastor", "Worship Director", ...  (blank = "Elder")
+#   serving_order: optional number for manual ordering (default: by last name)
+#
+# Headshots live in photos_dir. A staff headshot is usually a different, more
+# formal photo than the family shot, so the lookup order is:
+#   {member_id}_staff.jpg  ->  {member_id}_headshot.jpg  ->  {member_id}.jpg
+# Portrait crop is 52x64pt; tune framing per person in photo_crops.yaml using
+# either "<member_id>_staff" or "<member_id>" as the key.
+# A member with show_photo=FALSE gets the striped placeholder.
+#
+# Contact details are read from that member's own row, so there is nothing to
+# keep in sync here — and no real contact details in this git-tracked file.
+# Pastors have no section of their own; list them as staff with a title.
+staff_elders:
+  church_office_label: "Church office"
+  church_office_address: "Address line · Fayetteville, AR · harvestfayetteville.org"
+  church_office_phone: "(479) 000-0000"
+
+  # Optional small-caps note printed to the right of each section heading.
+  notes:
+    elder: ""
+    staff: ""
+
+  # Only for people who serve but are NOT in the member CSV.
+  extra_people: []
+    # - { group: staff, name: "Name", role: "Role", cell: "(479) 000-0000",
+    #     email: "name@example.org", order: 1, photo: "photos/somebody.jpg" }
