@@ -68,6 +68,7 @@ COVER_FOOTNOTE = colors.HexColor("#7E7D73")  # cover panel small print
 STRIPE_A    = colors.HexColor("#DEDDD3")   # photo-placeholder stripes
 STRIPE_B    = colors.HexColor("#EAE9E2")
 PLACEHOLDER_TXT = colors.HexColor("#8B8981")
+TILE_GREY   = colors.HexColor("#6A6960")   # tile address / email / kids (4.5:1 on page)
 
 WHITE = colors.white
 BLACK = colors.black
@@ -154,6 +155,22 @@ def wrap_lines(text: str, font: str, size: float, max_w: float) -> List[str]:
     return simpleSplit(text, font, size, max_w)
 
 
+def wrap_anywhere(text: str, font: str, size: float, max_w: float) -> List[str]:
+    """Break text at any character so each line fits (CSS overflow-wrap: anywhere).
+    For emails, which have no spaces to break at."""
+    lines: List[str] = []
+    cur = ""
+    for ch in text or "":
+        if cur and pdfmetrics.stringWidth(cur + ch, font, size) > max_w:
+            lines.append(cur)
+            cur = ch
+        else:
+            cur += ch
+    if cur:
+        lines.append(cur)
+    return lines
+
+
 def draw_paragraph(c: canvas.Canvas, x: float, top: float, text: str,
                     font: str, size: float, color, max_w: float,
                     leading: float, page_h: float = PAGE_H) -> float:
@@ -196,13 +213,26 @@ def hline(c: canvas.Canvas, x1: float, x2: float, top: float, color,
     c.restoreState()
 
 
+def _clip_box(c: canvas.Canvas, x: float, y_bottom: float, w: float, h: float,
+              radius: float) -> None:
+    p = c.beginPath()
+    if radius:
+        p.roundRect(x, y_bottom, w, h, radius)
+    else:
+        p.rect(x, y_bottom, w, h)
+    c.clipPath(p, stroke=0, fill=0)
+
+
 def stripe_placeholder(c: canvas.Canvas, x: float, top: float, w: float, h: float,
-                        page_h: float = PAGE_H) -> None:
+                        page_h: float = PAGE_H, radius: float = 0) -> None:
     """A 135°-repeating-stripe placeholder block, like the CSS repeating-linear-gradient."""
     y_bottom = Y(top, page_h) - h
     c.saveState()
     p = c.beginPath()
-    p.rect(x, y_bottom, w, h)
+    if radius:
+        p.roundRect(x, y_bottom, w, h, radius)
+    else:
+        p.rect(x, y_bottom, w, h)
     c.clipPath(p, stroke=0, fill=0)
     c.setFillColor(STRIPE_B)
     c.rect(x, y_bottom, w, h, fill=1, stroke=0)
@@ -218,10 +248,46 @@ def stripe_placeholder(c: canvas.Canvas, x: float, top: float, w: float, h: floa
     c.restoreState()
 
 
+SILHOUETTE_BG = colors.HexColor("#E9E8E1")
+SILHOUETTE_FG = colors.HexColor("#D3D1C6")
+
+
+def silhouette_placeholder(c: canvas.Canvas, x: float, top: float, w: float, h: float,
+                           radius: float = 0, page_h: float = PAGE_H) -> None:
+    """Fallback for a missing headshot: the mockup's neutral head-and-shoulders
+    silhouette (a 40x50 drawing, scaled to fit and anchored bottom-centre, like
+    SVG preserveAspectRatio="xMidYMax meet")."""
+    y_bottom = Y(top, page_h) - h
+    c.saveState()
+    _clip_box(c, x, y_bottom, w, h, radius)
+    c.setFillColor(SILHOUETTE_BG)
+    c.rect(x, y_bottom, w, h, fill=1, stroke=0)
+    k = min(w / 40.0, h / 50.0)
+    ox = x + (w - 40 * k) / 2
+    oy = y_bottom                         # drawing's y=50 sits on the box bottom
+
+    def pt(sx, sy):                       # drawing coords (y down) -> PDF
+        return ox + sx * k, oy + (50 - sy) * k
+
+    c.setFillColor(SILHOUETTE_FG)
+    cx, cy = pt(20, 19)
+    c.circle(cx, cy, 9 * k, stroke=0, fill=1)
+    p = c.beginPath()
+    p.moveTo(*pt(3, 52))
+    p.curveTo(*pt(3, 38), *pt(11, 32), *pt(20, 32))
+    p.curveTo(*pt(29, 32), *pt(37, 38), *pt(37, 52))
+    p.close()
+    c.drawPath(p, stroke=0, fill=1)
+    c.restoreState()
+
+
 def draw_image_cover(c: canvas.Canvas, path_or_buf, x: float, top: float,
-                      w: float, h: float, page_h: float = PAGE_H) -> None:
+                      w: float, h: float, page_h: float = PAGE_H,
+                      radius: float = 0) -> None:
     y = Y(top, page_h) - h
     c.saveState()
+    if radius:
+        _clip_box(c, x, y, w, h, radius)
     reader = ImageReader(path_or_buf)
     c.drawImage(reader, x, y, width=w, height=h, preserveAspectRatio=False, mask="auto")
     c.restoreState()

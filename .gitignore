@@ -24,3 +24,6 @@ venv/
 
 # MacOS files
 .DS_Store
+
+# Face-detection binary and cache (rebuilt automatically)
+.cache/

@@ -28,9 +28,32 @@ COLUMN_GAP = 19.0
 ROW_GAP = 15.0
 
 TILE_TOP = 96.0                # CSS top where the households grid starts
-TILE_PHOTO_H = 86.0
 TILE_COLS = 3
 TILE_W = (PAGE_W - 2 * MARGIN - (TILE_COLS - 1) * COLUMN_GAP) / TILE_COLS
+
+# Households grid: layout "3a" (Directory Layout Tests in the design canvas).
+# A fixed 3 x 3 grid, every tile 202pt, so each page holds nine households and
+# rows line up from page to page. Each tile opens with a 91pt photo band:
+#   FAMILY  household photo on file: photo + the adults' headshots stacked beside it
+#   SINGLE  one adult: headshot with the name and address beside it
+#   COUPLE  two or more adults: headshots side by side
+# A household whose contents can't fit in 202pt spans two slots in its column.
+LAYOUT_FAMILY, LAYOUT_SINGLE, LAYOUT_COUPLE = "family", "single", "couple"
+TILE_ROWS = 3
+TILE_H = 202.0
+TILE_ROW_GAP = 12.0
+TILE_SPAN_H = 2 * TILE_H + TILE_ROW_GAP
+TILE_RADIUS = 2.0
+BAND_H = 91.0
+BAND_GAP = 4.0                 # between photos inside the band
+FAMILY_HEAD_W = 52.0           # FAMILY: headshot column beside the household photo
+SINGLE_HEAD_W = 73.0
+SINGLE_GAP = 8.0
+SINGLE_TEXT_W = TILE_W - SINGLE_HEAD_W - SINGLE_GAP
+# Kids line: try each (font, size) in turn to stay on one line, then wrap.
+# The design's monospace is wide; Archivo is the last resort before wrapping,
+# because a wrapped kids line can push a tile into a second slot.
+KIDS_FONTS = (("Courier", 7.5), ("Courier", 7.0), ("Courier", 6.5), ("A400", 7.0))
 
 INDEX_TOP = 200.0
 INDEX_COLS = 4
@@ -47,7 +70,8 @@ GEO_HEADER_H = 25.0             # 18pt band + 7pt clearance before the first row
 GEO_ROW_H = 14.5
 GEO_GROUP_GAP = 13.0
 
-STAFF_TOP = 206.0
+STAFF_RULE_TOP = 146.0          # rule under the "Elders & staff" title
+STAFF_TOP = STAFF_RULE_TOP + 20.0
 STAFF_COLS = 3
 STAFF_COL_GAP = 19.0
 STAFF_ROW_GAP = 18.0
@@ -56,6 +80,10 @@ STAFF_PHOTO_W = 52.0
 STAFF_PHOTO_H = 64.0
 STAFF_GROUP_LABEL_H = 21.0
 STAFF_GROUP_GAP = 34.0
+STAFF_BREAK_BOTTOM = 100.0      # a group that would end below PAGE_H - this moves on
+STAFF_CONT_TOP = 60.0           # where content resumes on a continuation page
+STAFF_OFFICE_BOX_H = 60.0
+STAFF_OFFICE_TOP = 704.0        # the office box is pinned here unless content runs past it
 
 
 def _font_h(size: float, line_height: float) -> float:
@@ -64,67 +92,168 @@ def _font_h(size: float, line_height: float) -> float:
 
 # ── Households grid ─────────────────────────────────────────────────────
 
-def tile_height(hh: Household) -> float:
-    h = TILE_PHOTO_H
-    h += 6 + _font_h(10.5, 1.15)          # name (margin-top 6)
-    h += 3 + _font_h(8, 1.35)               # address (margin-top 3)
-    h += _font_h(8, 1.35)                    # city / state / zip
-    h += 6 + 1                                # divider (margin-top 6, height 1)
-    h += 5                                     # people container margin-top
-    people = hh.adults or hh.members
-    for i, _ in enumerate(people):
-        if i:
-            h += 4
-        h += _font_h(8.5, 1.2) + 1 + _font_h(7, 1.2)
-    if hh.children:
-        h += 4 + max(_font_h(7, 1.2), _font_h(7.5, 1.2))
+def tile_people(hh: Household) -> List[Member]:
+    """The adults who get headshots and contact lines on a tile."""
+    return hh.adults or hh.members
+
+
+def tile_layout(hh: Household, has_household_photo: bool) -> str:
+    if has_household_photo:
+        return LAYOUT_FAMILY
+    return LAYOUT_SINGLE if len(tile_people(hh)) == 1 else LAYOUT_COUPLE
+
+
+# Vertical measurements (CSS line boxes), shared by plan and render.
+NAME_H = _font_h(10.5, 1.15)
+ADDR_LINE_H = _font_h(8, 1.35)
+NAME_BLOCK_H = 6 + NAME_H + 3 + 2 * ADDR_LINE_H     # below the band: name, street, city
+CONTACT_H = _font_h(8.5, 1.2) + 1 + _font_h(7, 1.2)   # first name + cell / email
+
+
+def kids_label_w() -> float:
+    """Width of the "KIDS" label plus its 5pt gap; names start after it."""
+    from .almanac_theme import tracked_width
+    return tracked_width("KIDS", "A500", 7, 0.08) + 5
+
+
+def kids_layout(hh: Household) -> Tuple[str, float, List[str]]:
+    """(font, size, lines) for the kids line: the first of KIDS_FONTS that fits
+    on one line; past that, wraps between names (never mid-name)."""
+    names = [m.first_name for m in hh.children if m.first_name]
+    font, size = KIDS_FONTS[0]
+    if not names:
+        return font, size, []
+    max_w = TILE_W - kids_label_w()
+    one = " · ".join(names)
+    for f, sz in KIDS_FONTS:
+        if pdfmetrics.stringWidth(one, f, sz) <= max_w:
+            return f, sz, [one]
+    font, size = KIDS_FONTS[-1]
+    lines, cur = [], ""
+    for name in names:
+        trial = f"{cur} · {name}" if cur else name
+        if cur and pdfmetrics.stringWidth(trial, font, size) > max_w:
+            lines.append(cur + " ·")
+            cur = name
+        else:
+            cur = trial
+    lines.append(cur)
+    return font, size, lines
+
+
+def kids_line_h(size: float) -> float:
+    return max(_font_h(7, 1.2), _font_h(size, 1.2))
+
+
+def tile_content_height(hh: Household, layout: str) -> float:
+    people = tile_people(hh)
+    h = BAND_H
+    if layout != LAYOUT_SINGLE:          # SINGLE puts the name block beside its headshot
+        h += NAME_BLOCK_H
+    h += 6 + 1 + 5                       # divider, contacts margin-top
+    h += len(people) * CONTACT_H + 4 * max(0, len(people) - 1)
+    _, size, lines = kids_layout(hh)
+    if lines:
+        h += 4 + len(lines) * kids_line_h(size)
     return h
+
+
+def tile_span(hh: Household, layout: str) -> int:
+    return 1 if tile_content_height(hh, layout) <= TILE_H else 2
+
+
+def slot_xy(row: int, col: int) -> Tuple[float, float]:
+    return (MARGIN + col * (TILE_W + COLUMN_GAP), TILE_TOP + row * (TILE_H + TILE_ROW_GAP))
+
+
+@dataclass
+class Placement:
+    hh: Household
+    row: int
+    col: int
+    span: int                    # 1, or 2 = also takes the slot below
 
 
 @dataclass
 class HouseholdsPlan:
-    pages: List[List[List[Household]]]     # pages -> rows -> up to 3 households
+    pages: List[List[Placement]]
     page_of: Dict[str, int]                 # household_id -> 1-based index within this section
     guide_words: List[Tuple[str, str]]      # per page: (first last-name, last last-name)
+    layouts: Dict[str, str] = field(default_factory=dict)   # household_id -> LAYOUT_*
 
 
-def plan_households(households: List[Household]) -> HouseholdsPlan:
+def plan_households(households: List[Household], photos_dir: str = "") -> HouseholdsPlan:
+    """
+    Fill each page's 3 x 3 slots in reading order. A two-slot household that
+    lands on the bottom row waits for the next page while the households after
+    it fill this one, so no slot is left empty for it (at most a couple of
+    households print one slot out of alphabetical order).
+    """
+    from .photos import find_family_photo
+    layouts = {
+        hh.household_id: tile_layout(
+            hh, bool(photos_dir and find_family_photo(hh.household_id, photos_dir)))
+        for hh in households
+    }
     ordered = sorted(households, key=lambda h: h.sort_key)
-    pages: List[List[List[Household]]] = []
-    page_of: Dict[str, int] = {}
-    guide_words: List[Tuple[str, str]] = []
 
-    page_rows: List[List[Household]] = []
-    cy = TILE_TOP
+    pages: List[List[Placement]] = []
+    page: List[Placement] = []
+    used = [[False] * TILE_COLS for _ in range(TILE_ROWS)]
 
-    def flush_page():
-        nonlocal page_rows, cy
-        if page_rows:
-            pages.append(page_rows)
-            firsts = page_rows[0][0].last_name[:2] or "—"
-            lasts = page_rows[-1][-1].last_name[:2] or "—"
-            guide_words.append((firsts.capitalize(), lasts.capitalize()))
-        page_rows = []
-        cy = TILE_TOP
+    def try_place(hh: Household) -> bool:
+        span = tile_span(hh, layouts[hh.household_id])
+        for r in range(TILE_ROWS - span + 1):
+            for c in range(TILE_COLS):
+                if all(not used[r + k][c] for k in range(span)):
+                    for k in range(span):
+                        used[r + k][c] = True
+                    page.append(Placement(hh, r, c, span))
+                    return True
+        return False
 
-    i = 0
-    while i < len(ordered):
-        row = ordered[i:i + TILE_COLS]
-        row_h = max(tile_height(h) for h in row)
-        if cy + row_h > PAGE_H - CONTENT_BOTTOM and page_rows:
-            flush_page()
-        page_rows.append(row)
-        for hh in row:
-            page_of[hh.household_id] = len(pages) + 1
-        cy += row_h + ROW_GAP
-        i += TILE_COLS
-    flush_page()
+    def new_page():
+        nonlocal page, used
+        if page:
+            pages.append(page)
+        page = []
+        used = [[False] * TILE_COLS for _ in range(TILE_ROWS)]
+
+    waiting: List[Household] = []
+    for hh in ordered:
+        if try_place(hh):
+            continue
+        if tile_span(hh, layouts[hh.household_id]) > 1 and any(not u for row in used for u in row):
+            waiting.append(hh)           # only the bottom row is free: let others fill it
+            continue
+        new_page()
+        for w in waiting:
+            try_place(w)
+        waiting = []
+        try_place(hh)
+    if waiting:
+        new_page()
+        for w in waiting:
+            try_place(w)
+    new_page()
 
     if not pages:
         pages = [[]]
-        guide_words = [("", "")]
 
-    return HouseholdsPlan(pages=pages, page_of=page_of, guide_words=guide_words)
+    page_of: Dict[str, int] = {}
+    guide_words: List[Tuple[str, str]] = []
+    for i, pg in enumerate(pages):
+        for pl in pg:
+            page_of[pl.hh.household_id] = i + 1
+        names = sorted((pl.hh for pl in pg), key=lambda h: h.sort_key)
+        if names:
+            guide_words.append(((names[0].last_name[:2] or "—").capitalize(),
+                                (names[-1].last_name[:2] or "—").capitalize()))
+        else:
+            guide_words.append(("", ""))
+
+    return HouseholdsPlan(pages=pages, page_of=page_of, guide_words=guide_words,
+                          layouts=layouts)
 
 
 # ── First-name index ────────────────────────────────────────────────────
@@ -300,6 +429,10 @@ def _order_cities_geographically(by_city: Dict[str, List["GeoGroup"]],
 def build_geo_groups(households: List[Household]) -> List[GeoGroup]:
     buckets: Dict[Tuple[str, str], List[Household]] = {}
     for hh in households:
+        # Opted-out households stay off this index entirely: even the city
+        # heading would say roughly where they live.
+        if hh.address_hidden:
+            continue
         city = (hh.city or "").strip().title() or NO_ADDRESS_LABEL
         zip_c = (hh.zip_code or "").strip()
         buckets.setdefault((city, zip_c), []).append(hh)
@@ -438,14 +571,18 @@ def staff_groups_from_members(households, cfg: dict) -> List[StaffGroup]:
     by_group: dict = {key: [] for key, _ in SERVING_SECTIONS}
     for hh in households:
         for m in hh.members:
-            if m.serving_group not in by_group or not m.active:
+            if not m.active:
                 continue
-            by_group[m.serving_group].append(
-                (_order_key(m.serving_order), m.last_name.lower(), m.first_name.lower(),
-                 StaffPerson(name=m.full_name, role=m.serving_label,
-                             cell=m.cell, email=m.email,
-                             member_id=m.member_id if m.show_photo else ""))
-            )
+            # A pastor who is also an elder appears in both sections.
+            for group in m.serving_groups:
+                if group not in by_group:
+                    continue
+                by_group[group].append(
+                    (_order_key(m.serving_order), m.last_name.lower(), m.first_name.lower(),
+                     StaffPerson(name=m.full_name, role=m.serving_label(group),
+                                 cell=m.cell, email=m.email,
+                                 member_id=m.member_id if m.show_photo else ""))
+                )
 
     # Anyone serving who is not in the member CSV.
     for extra in (se.get("extra_people") or []):
@@ -488,15 +625,28 @@ def staff_groups_from_cfg(cfg: dict) -> List[StaffGroup]:
     return groups
 
 
+def office_box_needs_new_page(cy: float) -> bool:
+    """`cy` is just past the last group, trailing STAFF_GROUP_GAP included. The
+    box is pinned at STAFF_OFFICE_TOP, so it only moves to a fresh page when the
+    last row of people actually runs into it (10pt clearance)."""
+    return cy - STAFF_GROUP_GAP + 10 > STAFF_OFFICE_TOP
+
+
 def staff_pages_needed(groups: List[StaffGroup]) -> int:
-    avail_h = PAGE_H - CONTENT_BOTTOM - 100 - STAFF_TOP  # leave room for office box on last page
-    y = 0.0
-    pages = 1
+    """
+    Pages the elders & staff section will take. This must break pages by the
+    same rules as almanac_render.draw_staff_pages, or the households section
+    starts on the wrong page (and an empty continuation page gets inserted).
+    """
+    limit = PAGE_H - STAFF_BREAK_BOTTOM
+    cy, pages = STAFF_TOP, 1
     for g in groups:
         rows = (len(g.people) + STAFF_COLS - 1) // STAFF_COLS
         gh = STAFF_GROUP_LABEL_H + rows * (STAFF_PERSON_H + STAFF_ROW_GAP)
-        if y + gh > avail_h and y > 0:
+        if cy + gh > limit and cy > STAFF_TOP:
             pages += 1
-            y = 0.0
-        y += gh + STAFF_GROUP_GAP
+            cy = STAFF_CONT_TOP
+        cy += gh + STAFF_GROUP_GAP
+    if office_box_needs_new_page(cy):
+        pages += 1
     return pages

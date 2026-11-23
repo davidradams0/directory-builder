@@ -39,6 +39,10 @@ show_cell: true
 # rather than opaque IDs, move this file into data/ so it stays gitignored.
 photo_crops_file: "photo_crops.yaml"
 
+# Crop every photo around the faces found in it (macOS; cached in .cache/).
+# photo_crops.yaml entries still win. false = fixed default crops.
+face_framing: true
+
 # Cover page logo (optional — leave blank to omit; used by --booklet only)
 logo: ""                      # e.g. "assets/logo.png"
 
@@ -79,15 +83,15 @@ welcome:
 #   {member_id}_staff.jpg  ->  {member_id}_headshot.jpg  ->  {member_id}.jpg
 # Portrait crop is 52x64pt; tune framing per person in photo_crops.yaml using
 # either "<member_id>_staff" or "<member_id>" as the key.
-# A member with show_photo=FALSE gets the striped placeholder.
+# A member with no photo, or show_photo=FALSE, gets a neutral silhouette.
 #
 # Contact details are read from that member's own row, so there is nothing to
 # keep in sync here — and no real contact details in this git-tracked file.
 # Pastors have no section of their own; list them as staff with a title.
 staff_elders:
   church_office_label: "Church office"
-  church_office_address: "Address line · Fayetteville, AR · harvestfayetteville.org"
-  church_office_phone: "(479) 000-0000"
+  church_office_address: "4107 N. Steele Blvd., Fayetteville, AR 72703 · harvestfayetteville.org"
+  church_office_phone: "(479) 274-0469"
 
   # Optional small-caps note printed to the right of each section heading.
   notes:

@@ -12,7 +12,9 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas
 
 from .models import Household
-from .photos import get_family_image, get_staff_image, load_crops, px
+from .faces import FaceIndex
+from .photos import (find_family_photo, find_photo, find_staff_photo, get_headshot_image,
+                     get_household_image, get_staff_image, load_crops, px)
 from . import almanac_theme as T
 from . import almanac_plan as P
 
@@ -238,7 +240,7 @@ def draw_welcome(c: canvas.Canvas, cfg: dict, contents: List[tuple], page_num: i
 # ── Staff & elders ────────────────────────────────────────────────────
 
 def draw_staff_pages(c: canvas.Canvas, cfg: dict, groups: List[P.StaffGroup],
-                     start_page: int, photos_dir: str, crops: dict) -> int:
+                     start_page: int, photos_dir: str, crops: dict, faces=None) -> int:
     se = cfg.get("staff_elders", {}) or {}
     page_num = start_page
 
@@ -249,12 +251,7 @@ def draw_staff_pages(c: canvas.Canvas, cfg: dict, groups: List[P.StaffGroup],
     _footer(c, cfg, page_num)
 
     T.draw_text(c, T.MARGIN, 92, "Elders & staff", "J400", 32, T.TEAL)
-    T.draw_paragraph(c, T.MARGIN, 134,
-                     "The people to reach for the ordinary things — a hospital visit, "
-                     "a baptism, a question about giving, a room to borrow.",
-                     "A400", 10, T.MUTED, 330, leading=15.5)
-    _right_stat_block(c, ["office hours", "phone · email"])
-    T.hline(c, T.MARGIN, T.PAGE_W - T.MARGIN, 186, T.SAND_LINE, sw=0.9)
+    T.hline(c, T.MARGIN, T.PAGE_W - T.MARGIN, P.STAFF_RULE_TOP, T.SAND_LINE, sw=0.9)
 
     cy = P.STAFF_TOP
     col_w = (T.PAGE_W - 2 * T.MARGIN - (P.STAFF_COLS - 1) * P.STAFF_COL_GAP) / P.STAFF_COLS
@@ -262,13 +259,13 @@ def draw_staff_pages(c: canvas.Canvas, cfg: dict, groups: List[P.StaffGroup],
     for g in groups:
         rows = (len(g.people) + P.STAFF_COLS - 1) // P.STAFF_COLS
         gh = P.STAFF_GROUP_LABEL_H + rows * (P.STAFF_PERSON_H + P.STAFF_ROW_GAP)
-        if cy + gh > T.PAGE_H - 100 and cy > P.STAFF_TOP:
+        if cy + gh > T.PAGE_H - P.STAFF_BREAK_BOTTOM and cy > P.STAFF_TOP:
             page_num += 1
             c.showPage()
             _page_bg(c)
             _header_bar(c, cfg, right)
             _footer(c, cfg, page_num)
-            cy = 60.0
+            cy = P.STAFF_CONT_TOP
 
         T.draw_text(c, T.MARGIN, cy, g.label.upper(), "A500", 9, T.TEAL, tracking=0.14)
         line_x = T.MARGIN + T.tracked_width(g.label.upper(), "A500", 9, 0.14) + 9
@@ -287,11 +284,11 @@ def draw_staff_pages(c: canvas.Canvas, cfg: dict, groups: List[P.StaffGroup],
 
             head = get_staff_image(p.member_id, photos_dir,
                                    width=px(P.STAFF_PHOTO_W), height=px(P.STAFF_PHOTO_H),
-                                   crops=crops, explicit_path=p.photo)
+                                   crops=crops, explicit_path=p.photo, faces=faces)
             if head is not None:
                 T.draw_image_cover(c, head, cell_x, py, P.STAFF_PHOTO_W, P.STAFF_PHOTO_H)
             else:
-                T.stripe_placeholder(c, cell_x, py, P.STAFF_PHOTO_W, P.STAFF_PHOTO_H)
+                T.silhouette_placeholder(c, cell_x, py, P.STAFF_PHOTO_W, P.STAFF_PHOTO_H)
 
             tx = cell_x + P.STAFF_PHOTO_W + 10
             tw = col_w - (P.STAFF_PHOTO_W + 10)
@@ -304,15 +301,15 @@ def draw_staff_pages(c: canvas.Canvas, cfg: dict, groups: List[P.StaffGroup],
 
     # Church office box (only if it fits, else a fresh page). Fixed height:
     # 16pt padding top/bottom + the label/address stack's own ~27pt content.
-    box_h = 60.0
-    if cy + box_h > T.PAGE_H - 100:
+    box_h = P.STAFF_OFFICE_BOX_H
+    if P.office_box_needs_new_page(cy):
         page_num += 1
         c.showPage()
         _page_bg(c)
         _header_bar(c, cfg, right)
         _footer(c, cfg, page_num)
-        cy = 60.0
-    box_top = max(cy + 10, 704.0)
+        cy = P.STAFF_CONT_TOP
+    box_top = max(cy - P.STAFF_GROUP_GAP + 10, P.STAFF_OFFICE_TOP)
     T.rect(c, T.MARGIN, box_top, T.PAGE_W - 2 * T.MARGIN, box_h, fc=T.SAND)
     T.draw_text(c, T.MARGIN + 18, box_top + 22, se.get("church_office_label", "Church office").upper(),
                "A500", 8.5, T.SAGE, tracking=0.14)
@@ -325,51 +322,119 @@ def draw_staff_pages(c: canvas.Canvas, cfg: dict, groups: List[P.StaffGroup],
 
 # ── Households grid ───────────────────────────────────────────────────
 
-def _draw_tile(c: canvas.Canvas, x: float, top: float, w: float, hh: Household,
-              photos_dir: str, crops: dict) -> None:
-    img = get_family_image(hh.household_id, photos_dir, width=px(w),
-                           height=px(P.TILE_PHOTO_H), crops=crops)
+def _headshot(c: canvas.Canvas, m, x: float, top: float, w: float, h: float,
+              photos_dir: str, crops: dict, faces) -> None:
+    """An adult's headshot framed on their face, or a neutral silhouette when
+    none is on file (or the member set show_photo=FALSE)."""
+    img = None
+    if m.show_photo:
+        # Short slots (a family tile's stacked headshots) crop in tighter so
+        # the face stays a readable size.
+        frac = 0.5 if h < 50 else 0.36
+        img = get_headshot_image(m.member_id, photos_dir, px(w), px(h),
+                                 crops=crops, faces=faces, face_frac=frac)
     if img is not None:
-        T.draw_image_cover(c, img, x, top, w, P.TILE_PHOTO_H)
+        T.draw_image_cover(c, img, x, top, w, h, radius=P.TILE_RADIUS)
     else:
-        T.stripe_placeholder(c, x, top, w, P.TILE_PHOTO_H)
-        T.draw_text(c, x + w / 2, top + P.TILE_PHOTO_H - 15, "family photo", MONO, 6.5,
-                   T.PLACEHOLDER_TXT, align="center", tracking=0.05)
+        T.silhouette_placeholder(c, x, top, w, h, radius=P.TILE_RADIUS)
 
-    cy = top + P.TILE_PHOTO_H + 6                    # name margin-top
-    T.draw_text(c, x, cy, T.fit_line(hh.display_name, "A600", 10.5, w), "A600", 10.5, T.INK)
-    cy += 10.5 * 1.15
-    cy += 3                                            # address margin-top
-    T.draw_text(c, x, cy, T.fit_line(hh.address, "A400", 8, w), "A400", 8, T.MUTED)
-    cy += 8 * 1.35
-    T.draw_text(c, x, cy, T.fit_line(hh.city_state, "A400", 8, w), "A400", 8, T.MUTED)
-    cy += 8 * 1.35
-    cy += 6                                            # divider margin-top
-    T.hline(c, x, x + w, cy, T.SAND_LINE, sw=0.75)
-    cy += 1                                            # divider's own height
-    cy += 5                                            # people container margin-top
 
-    people = hh.adults or hh.members
+def _band(c: canvas.Canvas, hh: Household, layout: str, x: float, top: float, w: float,
+          photos_dir: str, crops: dict, faces) -> None:
+    """The 91pt photo band every tile opens with."""
+    people = P.tile_people(hh)
+    H, gap = P.BAND_H, P.BAND_GAP
+    if layout == P.LAYOUT_FAMILY:
+        pw = w - gap - P.FAMILY_HEAD_W
+        img = get_household_image(hh.household_id, photos_dir, px(pw), px(H),
+                                  crops=crops, faces=faces)
+        if img is not None:
+            T.draw_image_cover(c, img, x, top, pw, H, radius=P.TILE_RADIUS)
+        else:                                      # file found at plan time but unreadable
+            T.rect(c, x, top, pw, H, fc=T.STRIPE_A)
+        n = len(people)
+        hh_h = (H - gap * (n - 1)) / n
+        hx = x + pw + gap
+        for i, m in enumerate(people):           # stacked in contact-line order
+            _headshot(c, m, hx, top + i * (hh_h + gap), P.FAMILY_HEAD_W, hh_h,
+                      photos_dir, crops, faces)
+    elif layout == P.LAYOUT_SINGLE:
+        _headshot(c, people[0], x, top, P.SINGLE_HEAD_W, H, photos_dir, crops, faces)
+    else:
+        n = len(people)
+        hw = (w - gap * (n - 1)) / n
+        for i, m in enumerate(people):           # left to right in contact-line order
+            _headshot(c, m, x + i * (hw + gap), top, hw, H, photos_dir, crops, faces)
+
+
+def _name_block(c: canvas.Canvas, hh: Household, x: float, top: float, w: float,
+                wrap: bool = False) -> None:
+    """Household name and two address lines. `wrap` lets each item take a
+    second line instead of truncating (SINGLE, where the column is narrow and
+    the 91pt headshot beside it leaves vertical room)."""
+    def lines(text, font, size):
+        if not wrap:
+            return [T.fit_line(text, font, size, w)]
+        out = T.wrap_lines(text, font, size, w) or [""]
+        if len(out) > 2:
+            out = [out[0], T.fit_line(" ".join(out[1:]), font, size, w)]
+        return out
+
+    cy = top
+    for ln in lines(hh.display_name, "A600", 10.5):
+        T.draw_text(c, x, cy, ln, "A600", 10.5, T.INK)
+        cy += P.NAME_H
+    cy += 3
+    if hh.address_hidden:
+        T.draw_text(c, x, cy, "Address not listed", "A400", 8, T.TILE_GREY)
+        return
+    for text in (hh.address, hh.city_state):
+        for ln in lines(text, "A400", 8):
+            T.draw_text(c, x, cy, ln, "A400", 8, T.TILE_GREY)
+            cy += P.ADDR_LINE_H
+
+
+def _draw_tile(c: canvas.Canvas, x: float, top: float, w: float, hh: Household,
+               layout: str, photos_dir: str, crops: dict, faces) -> None:
+    people = P.tile_people(hh)
+    _band(c, hh, layout, x, top, w, photos_dir, crops, faces)
+
+    if layout == P.LAYOUT_SINGLE:
+        tx = x + P.SINGLE_HEAD_W + P.SINGLE_GAP
+        _name_block(c, hh, tx, top, x + w - tx, wrap=True)
+        cy = top + P.BAND_H
+    else:
+        _name_block(c, hh, x, top + P.BAND_H + 6, w)
+        cy = top + P.BAND_H + P.NAME_BLOCK_H
+
+    cy += 6
+    T.hline(c, x, x + w, cy + 0.5, T.SAND_LINE, sw=1.0)   # 1pt rule filling cy..cy+1
+    cy += 1 + 5
+
     for i, m in enumerate(people):
         if i:
             cy += 4
-        T.draw_text(c, x, cy, T.fit_line(m.first_name, "A600", 8.5, w * 0.55), "A600", 8.5, T.TEAL)
+        T.draw_text(c, x, cy, T.fit_line(m.first_name, "A600", 8.5, w * 0.5), "A600", 8.5, T.TEAL)
         T.draw_text(c, x + w, cy, m.cell, "A400", 8.5, T.INK_SOFT, align="right")
         cy += 8.5 * 1.2 + 1
-        T.draw_text(c, x, cy, T.fit_line(m.email, "A400", 7, w), "A400", 7, T.GHOST)
+        T.draw_text(c, x, cy, T.fit_line(m.email, "A400", 7, w), "A400", 7, T.TILE_GREY)
         cy += 7 * 1.2
 
-    if hh.children:
+    font, size, lines = P.kids_layout(hh)
+    if lines:
         cy += 4
-        kids = ", ".join(m.first_name for m in hh.children)
-        T.draw_text(c, x, cy, "KIDS", "A500", 7, T.FAINT, tracking=0.08)
-        kids_x = x + T.tracked_width("KIDS", "A500", 7, 0.08) + 5
-        T.draw_text(c, kids_x, cy, T.fit_line(kids, MONO, 7.5, x + w - kids_x), MONO, 7.5, T.QUIET)
+        T.draw_text(c, x, cy, "KIDS", "A500", 7, T.TILE_GREY, tracking=0.08)
+        kx = x + P.kids_label_w()
+        lh = P.kids_line_h(size)
+        for i, ln in enumerate(lines):
+            # keep the names' baseline on the label's when the size steps down
+            T.draw_text(c, kx, cy + i * lh + (7.5 - size) * 0.82, ln, font, size,
+                        T.TILE_GREY)
 
 
 def draw_households_pages(c: canvas.Canvas, cfg: dict, plan: P.HouseholdsPlan,
-                          photos_dir: str, start_page: int, crops: dict) -> int:
-    for pi, rows in enumerate(plan.pages):
+                          photos_dir: str, start_page: int, crops: dict, faces) -> int:
+    for pi, placements in enumerate(plan.pages):
         page_num = start_page + pi
         first_lt, last_lt = plan.guide_words[pi]
         guide = f"{first_lt} — {last_lt}" if first_lt or last_lt else ""
@@ -385,13 +450,10 @@ def draw_households_pages(c: canvas.Canvas, cfg: dict, plan: P.HouseholdsPlan,
         _header_bar(c, cfg, right)
         _footer(c, cfg, page_num)
 
-        cy = P.TILE_TOP
-        for row in rows:
-            row_h = max(P.tile_height(h) for h in row)
-            for ci, hh in enumerate(row):
-                x = T.MARGIN + ci * (P.TILE_W + P.COLUMN_GAP)
-                _draw_tile(c, x, cy, P.TILE_W, hh, photos_dir, crops)
-            cy += row_h + P.ROW_GAP
+        for pl in placements:
+            x, top = P.slot_xy(pl.row, pl.col)
+            _draw_tile(c, x, top, P.TILE_W, pl.hh, plan.layouts[pl.hh.household_id],
+                       photos_dir, crops, faces)
 
     return start_page + len(plan.pages) - 1
 
@@ -530,11 +592,22 @@ def render_almanac(households: List[Household], photos_dir: str,
     if crops:
         print(f"  ✓  Loaded {len(crops)} photo crop override(s)")
 
+    # Find faces up front (cached; only new or changed photos are scanned) so
+    # every crop can frame on them. face_framing: false turns this off.
+    faces = FaceIndex(enabled=bool(cfg.get("face_framing", True)))
+    wanted = []
+    for hh in households:
+        wanted.append(find_family_photo(hh.household_id, photos_dir))
+        for m in hh.members:
+            wanted.append(find_photo(m.member_id, photos_dir))
+            wanted.append(find_staff_photo(m.member_id, photos_dir))
+    faces.scan(p for p in wanted if p)
+
     staff_groups = P.staff_groups_from_members(households, cfg)
     staff_pages = max(1, P.staff_pages_needed(staff_groups))
     households_start = 3 + (staff_pages - 1) + 1  # p3 is the first staff page
 
-    hh_plan = P.plan_households(households)
+    hh_plan = P.plan_households(households, photos_dir)
     households_end = households_start + len(hh_plan.pages) - 1
 
     index_start = households_end + 1
@@ -545,7 +618,8 @@ def render_almanac(households: List[Household], photos_dir: str,
 
     geo_start = index_end + 1
     geo_groups = P.build_geo_groups(households)
-    no_addr = sum(1 for h in households if not (h.address or "").strip() and not (h.city or "").strip())
+    no_addr = sum(1 for h in households if not h.address_hidden
+                  and not (h.address or "").strip() and not (h.city or "").strip())
     geo_plan = P.plan_geo(geo_groups)
 
     contents = [
@@ -561,8 +635,8 @@ def render_almanac(households: List[Household], photos_dir: str,
 
     draw_cover(c, cfg, households)
     draw_welcome(c, cfg, contents, 2)
-    draw_staff_pages(c, cfg, staff_groups, 3, photos_dir, crops)
-    draw_households_pages(c, cfg, hh_plan, photos_dir, households_start, crops)
+    draw_staff_pages(c, cfg, staff_groups, 3, photos_dir, crops, faces)
+    draw_households_pages(c, cfg, hh_plan, photos_dir, households_start, crops, faces)
     draw_index_pages(c, cfg, index_plan, index_start, total_members, len(households))
     draw_geo_pages(c, cfg, geo_plan, geo_start, geo_groups, no_addr)
 

@@ -52,9 +52,13 @@ with three optional columns:
 
 | Column | Values | Notes |
 |--------|--------|-------|
-| `serving_group` | `elder` \| `staff` | Blank = not on the page. `pastor` is accepted and maps to `staff`. |
-| `serving_title` | free text | e.g. `Lead Pastor`, `Worship Director`. Blank defaults to `Elder`. |
+| `serving_group` | `elder` \| `staff` \| `elder, staff` | Blank = not on the page. `pastor` is accepted and maps to `staff`. |
+| `serving_title` | free text | The staff title, e.g. `Lead Pastor`, `Worship Director`. Blank defaults to `Elder` / `Staff`. |
 | `serving_order` | number | Optional. 1 comes first; blank sorts after by last name. |
+
+Someone who is both (e.g. a pastor who is also an elder) uses `elder, staff`
+and appears in both sections: as "Elder" under Elders, and with their
+`serving_title` under Staff.
 
 Elders print first, then staff. Pastors have no section of their own — list them
 as `staff` with `serving_title: Lead Pastor`.
@@ -77,7 +81,7 @@ So you can drop in a dedicated `12_staff.jpg` for a formal headshot, or just let
 it fall back to that member's ordinary photo. The box is 52×64pt portrait,
 rendered at 300 dpi. Frame each one in `photo_crops.yaml` under either
 `<member_id>_staff` (headshot only) or `<member_id>` (shared with their other
-photo). `show_photo=FALSE` gives the striped placeholder instead.
+photo). No photo, or `show_photo=FALSE`, gives a neutral silhouette instead.
 
 People listed under `extra_people:` can point at a file directly with
 `photo: "photos/somebody.jpg"`.
@@ -87,11 +91,55 @@ People listed under `extra_people:` can point at a file directly with
 
 Everything else (cover stats, households grid, first-name index, city/ZIP index, page numbers) is generated automatically from the member data.
 
+## Household tiles and photos
+
+Households print in a fixed 3 × 3 grid (layout 3a in the design canvas): every
+tile is 202pt tall, so each page holds nine and rows line up page to page.
+Each tile opens with a 91pt photo band:
+
+| Layout | When | Photo band |
+|--------|------|------------|
+| Family | a household photo is on file | household photo, with the adults' headshots stacked beside it |
+| Single | no household photo, one adult | headshot, with the name and address beside it |
+| Couple | no household photo, two or more adults | the adults' headshots side by side |
+
+Headshots run in the same order as the contact lines below them. An adult with
+no headshot (or `show_photo=FALSE`) gets a neutral silhouette.
+
+A long kids line steps down in size, then to a narrower font, to stay on one
+line. A household that still can't fit (four adults, or three plus kids) takes
+two slots in its column.
+
+Photos live in `photos_dir` (`.jpg`, `.jpeg`, `.png` or `.webp`):
+
+```
+H001.jpg   (or H001_family.jpg)   household photo, keyed by household_id
+5.jpg                             adult headshot, keyed by member_id
+```
+
+### Face framing
+
+Every slot is a different shape from the photos, so every photo is cropped.
+The build finds the faces in each photo (Apple's Vision framework, macOS) and
+crops around them: headshots zoom to head and shoulders, and household photos
+keep every face in view. Faces are found once per photo and cached in
+`.cache/`; new or changed photos are scanned on the next build.
+
+A `photo_crops.yaml` entry for a photo always wins over face framing. Set
+`face_framing: false` in `settings.yaml` to turn it off; photos then use a
+fixed default crop.
+
+## Hiding a household's address
+
+Add a `show_address` column and set it to `FALSE` on any member's row in the
+household (one row is enough). The family still appears in the directory with
+names, phones and emails; their card reads "Address not listed", and they are
+left out of the City & ZIP index entirely. Blank means show.
+
 ## Photo crops
 
-By default every photo is centre-cropped at the widest zoom that fits, which
-often leaves faces too small to recognise. `photo_crops.yaml` overrides that per
-photo, keyed by `household_id` (family photos) or `member_id` (portraits):
+Face framing handles most photos. For one it gets wrong, `photo_crops.yaml`
+overrides the crop per photo, keyed by `household_id` (family photos) or `member_id` (portraits):
 
 ```yaml
 H004:

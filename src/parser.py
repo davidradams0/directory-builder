@@ -43,6 +43,7 @@ ALIASES: Dict[str, str] = {
     "is_child": "is_child", "child": "is_child",
     "show_photo": "show_photo", "include_photo": "show_photo",
     "include_in_directory": "include_in_directory", "include": "include_in_directory",
+    "show_address": "show_address", "include_address": "show_address",
     # optional
     "birthdate": "birthdate", "dob": "birthdate", "birthday": "birthdate",
 }
@@ -131,11 +132,29 @@ def _s(val, default: str = "") -> str:
     return default if out.lower() == "nan" else out
 
 
-def _serving_group(val) -> str:
-    """Normalise a serving_group cell to 'elder', 'staff', or ''."""
-    if val is None or (isinstance(val, float) and pd.isna(val)):
-        return ""
-    return _SERVING_ALIASES.get(str(val).strip().lower(), "")
+def _serving_groups(val) -> List[str]:
+    """
+    Normalise a serving_group cell to a list drawn from ['elder', 'staff'].
+
+    Someone in both groups lists both, separated by a comma, semicolon, slash,
+    '&' or 'and': "elder, staff". Unknown words are warned about and ignored.
+    """
+    text = _s(val).lower()
+    if not text:
+        return []
+    for sep in (";", "/", "&", "+", " and "):
+        text = text.replace(sep, ",")
+    groups: List[str] = []
+    for word in (w.strip() for w in text.split(",")):
+        if not word:
+            continue
+        g = _SERVING_ALIASES.get(word)
+        if g is None:
+            print(f"  ⚠️   Unknown serving_group '{word}' — expected elder or staff; ignored")
+        elif g not in groups:
+            groups.append(g)
+    # Section order on the page, regardless of how the cell was typed.
+    return [g for g in ("elder", "staff") if g in groups]
 
 
 def _to_int(val, default: int = 0) -> int:
@@ -163,7 +182,7 @@ def _build_member(row: pd.Series, cfg: dict) -> Member:
         show_photo=_to_bool(row.get("show_photo"), default=show_photo_default),
         active=_to_bool(row.get("active"), default=True),
         include_in_directory=_to_bool(row.get("include_in_directory"), default=True),
-        serving_group=_serving_group(row.get("serving_group")),
+        serving_groups=_serving_groups(row.get("serving_group")),
         serving_title=_s(row.get("serving_title")),
         serving_order=_to_int(row.get("serving_order"), default=0),
     )
@@ -171,12 +190,16 @@ def _build_member(row: pd.Series, cfg: dict) -> Member:
 
 def _build_household(hh_id: str, rows: pd.DataFrame, cfg: dict) -> Household:
     first = rows.iloc[0]
+    # Address opt-out is per household: FALSE on any member's row hides it.
+    # The fields are blanked here, so the address cannot leak onto any page.
+    hidden = any(not _to_bool(v, default=True) for v in rows.get("show_address", []))
     hh = Household(
         household_id=hh_id,
-        address=_s(first.get("address")),
-        city=_s(first.get("city")),
-        state=_s(first.get("state")),
-        zip_code=_s(first.get("zip_code")),
+        address="" if hidden else _s(first.get("address")),
+        city="" if hidden else _s(first.get("city")),
+        state="" if hidden else _s(first.get("state")),
+        zip_code="" if hidden else _s(first.get("zip_code")),
+        address_hidden=hidden,
     )
     for _, row in rows.iterrows():
         member = _build_member(row, cfg)
@@ -199,10 +222,10 @@ def parse(filepath: str, cfg: dict) -> List[Household]:
         # disappear from the leadership page with no explanation. Respect the
         # opt-out, but never silently.
         if "serving_group" in df.columns:
-            dropped = df[~keep & df["serving_group"].apply(lambda v: bool(_serving_group(v)))]
+            dropped = df[~keep & df["serving_group"].apply(lambda v: bool(_s(v)))]
             for _, r in dropped.iterrows():
                 print(f"  ⚠️   {r.get('first_name','?')} {r.get('last_name','?')} is tagged "
-                      f"serving_group={_serving_group(r.get('serving_group'))} but has "
+                      f"serving_group={_s(r.get('serving_group'))} but has "
                       f"include_in_directory=FALSE — omitted from the elders & staff page")
         df = df[keep]
 

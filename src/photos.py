@@ -7,7 +7,7 @@ import io
 from typing import Optional, Tuple
 
 import yaml
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 
@@ -60,7 +60,7 @@ def find_staff_photo(member_id: str, photos_dir: str) -> Optional[str]:
 
 def get_staff_image(member_id: str, photos_dir: str, width: int, height: int,
                     grayscale: bool = False, crops: Optional[dict] = None,
-                    explicit_path: str = "") -> Optional[io.BytesIO]:
+                    explicit_path: str = "", faces=None) -> Optional[io.BytesIO]:
     """
     Portrait headshot for the elders & staff page, or None when there is no
     photo (the caller then draws a placeholder).
@@ -74,7 +74,8 @@ def get_staff_image(member_id: str, photos_dir: str, width: int, height: int,
     crops = crops or {}
     crop = crops.get(f"{member_id}_staff") or crops.get(member_id)
     try:
-        return process_family_photo(path, width, height, grayscale=grayscale, crop=crop)
+        return frame_photo(path, width, height, HEADSHOT, crop=crop, faces=faces,
+                           grayscale=grayscale)
     except Exception as e:
         print(f"  ⚠️   Could not process staff photo {path}: {e}")
         return None
@@ -117,6 +118,22 @@ def load_crops(path: str) -> dict:
     return crops
 
 
+def _position_window(img_w: int, img_h: int, target_ratio: float,
+                     position: Tuple[float, float]):
+    """
+    Widest crop of aspect `target_ratio`, placed like CSS `object-position`:
+    (50, 15) puts the window 15% of the way down the spare height, which keeps
+    heads in frame on a portrait without any per-photo tuning.
+    """
+    if img_w / img_h > target_ratio:
+        cw, ch = img_h * target_ratio, float(img_h)
+    else:
+        cw, ch = float(img_w), img_w / target_ratio
+    left = (img_w - cw) * position[0] / 100.0
+    top = (img_h - ch) * position[1] / 100.0
+    return (round(left), round(top), round(left + cw), round(top + ch))
+
+
 def _crop_window(img_w: int, img_h: int, target_ratio: float,
                  zoom: float = 1.0, focal: Tuple[float, float] = (50.0, 50.0)):
     """
@@ -155,7 +172,9 @@ def process_photo(filepath: str, size: int = 200, grayscale: bool = False,
     size: pixel dimension of the output square
     crop: optional {"zoom", "focal"} override; None = centre crop.
     """
-    img = Image.open(filepath).convert("RGB")
+    # Phone photos are stored sideways with an EXIF "rotate" tag; apply it so
+    # the image is upright before cropping (focal points are in upright space).
+    img = ImageOps.exif_transpose(Image.open(filepath)).convert("RGB")
     if grayscale:
         img = img.convert("L")
     crop = crop or DEFAULT_CROP
@@ -169,17 +188,26 @@ def process_photo(filepath: str, size: int = 200, grayscale: bool = False,
 
 
 def process_family_photo(filepath: str, width: int = 150, height: int = 120,
-                         grayscale: bool = False, crop: Optional[dict] = None) -> io.BytesIO:
+                         grayscale: bool = False, crop: Optional[dict] = None,
+                         position: Optional[Tuple[float, float]] = None) -> io.BytesIO:
     """
     Load, crop to target ratio, resize, and return as PNG bytes.
-    crop: optional {"zoom", "focal"} override; None = centre crop.
+    crop: optional {"zoom", "focal"} override from photo_crops.yaml. Without
+    one, `position` places the widest crop like CSS object-position; with
+    neither, the crop is centred.
     """
-    img = Image.open(filepath).convert("RGB")
+    # Phone photos are stored sideways with an EXIF "rotate" tag; apply it so
+    # the image is upright before cropping (focal points are in upright space).
+    img = ImageOps.exif_transpose(Image.open(filepath)).convert("RGB")
     if grayscale:
         img = img.convert("L")
-    crop = crop or DEFAULT_CROP
-    img = img.crop(_crop_window(img.width, img.height, width / height,
-                                crop["zoom"], crop["focal"]))
+    if crop is None and position is not None:
+        box = _position_window(img.width, img.height, width / height, position)
+    else:
+        crop = crop or DEFAULT_CROP
+        box = _crop_window(img.width, img.height, width / height,
+                           crop["zoom"], crop["focal"])
+    img = img.crop(box)
     img = img.resize((width, height), Image.LANCZOS)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -246,7 +274,8 @@ def get_member_image(member_id: str, initials: str, photos_dir: str,
 
 def get_family_image(household_id: str, photos_dir: str,
                      width: int = 150, height: int = 120, grayscale: bool = False,
-                     crops: Optional[dict] = None) -> Optional[io.BytesIO]:
+                     crops: Optional[dict] = None,
+                     position: Optional[Tuple[float, float]] = None) -> Optional[io.BytesIO]:
     """
     Return processed family photo bytes, or None if no family photo exists.
     """
@@ -254,7 +283,141 @@ def get_family_image(household_id: str, photos_dir: str,
     if path:
         try:
             return process_family_photo(path, width, height, grayscale=grayscale,
-                                        crop=(crops or {}).get(household_id))
+                                        crop=(crops or {}).get(household_id),
+                                        position=position)
         except Exception as e:
             print(f"  ⚠️   Could not process family photo {path}: {e}")
     return None
+
+
+
+# ── Face-aware framing ──────────────────────────────────────────────────
+#
+# Every slot is a different shape from the 3:4 source photos, so every photo
+# is cropped. Precedence for where the crop lands:
+#   1. a photo_crops.yaml entry for that photo (hand-tuned, always wins)
+#   2. the faces found in it (src/faces.py)
+#   3. a fixed default that suits these photos when no face was found
+
+HEADSHOT, HOUSEHOLD = "headshot", "household"
+
+# Headshots: the face box fills this share of the slot height, so faces read
+# at the same size in every slot. Small slots crop tighter (see render).
+HEADSHOT_FACE_FRAC = 0.36
+# Where the face's centre sits, as a share of the slot height from the top.
+# A little above the middle leaves room for shoulders below.
+HEADSHOT_FACE_LINE = 0.42
+# Household photos: margin kept around the group of faces, in face-heights.
+GROUP_PAD_SIDE, GROUP_PAD_TOP, GROUP_PAD_BOTTOM = 0.6, 0.7, 1.1
+# Never zoom a household photo in so far that less than this share of its
+# width shows — a tight two-face photo would otherwise become two noses.
+GROUP_MIN_WIDTH = 0.5
+
+FALLBACK = {
+    HEADSHOT: {"zoom": 1.6, "focal": (50.0, 42.0)},   # waist-up portraits: face ~40% down
+    HOUSEHOLD: None,                                  # widest crop, placed 30% down
+}
+FALLBACK_POSITION = (50.0, 30.0)
+
+
+def _place(img_w: int, img_h: int, ratio: float, cw: float, ch: float,
+           cx: float, cy: float):
+    """Window of aspect `ratio` near cw x ch centred on (cx, cy), shrunk to fit
+    inside the image if needed and slid (not shrunk) back inside its edges."""
+    if cw > img_w:
+        cw, ch = float(img_w), img_w / ratio
+    if ch > img_h:
+        ch, cw = float(img_h), img_h * ratio
+    left = min(max(cx - cw / 2, 0.0), img_w - cw)
+    top = min(max(cy - ch / 2, 0.0), img_h - ch)
+    return (round(left), round(top), round(left + cw), round(top + ch))
+
+
+def headshot_window(img_w: int, img_h: int, ratio: float, face,
+                    face_frac: float = HEADSHOT_FACE_FRAC):
+    """Head-and-shoulders crop built around one face box (fractions)."""
+    fx, fy, fw, fh = face[0] * img_w, face[1] * img_h, face[2] * img_w, face[3] * img_h
+    ch = fh / face_frac
+    cw = ch * ratio
+    if cw < fw * 1.6:                     # wide, short slot: keep the face's width clear
+        cw = fw * 1.6
+        ch = cw / ratio
+    # centre so the face lands HEADSHOT_FACE_LINE down the window
+    cy = fy + fh / 2 + (0.5 - HEADSHOT_FACE_LINE) * ch
+    return _place(img_w, img_h, ratio, cw, ch, fx + fw / 2, cy)
+
+
+def group_window(img_w: int, img_h: int, ratio: float, faces):
+    """Crop that keeps every face in a household photo, with some margin."""
+    boxes = [(f[0] * img_w, f[1] * img_h, f[2] * img_w, f[3] * img_h) for f in faces]
+    m = max(b[3] for b in boxes)
+    x0 = min(b[0] for b in boxes) - GROUP_PAD_SIDE * m
+    x1 = max(b[0] + b[2] for b in boxes) + GROUP_PAD_SIDE * m
+    y0 = min(b[1] for b in boxes) - GROUP_PAD_TOP * m
+    y1 = max(b[1] + b[3] for b in boxes) + GROUP_PAD_BOTTOM * m
+    cw, ch = x1 - x0, y1 - y0
+    if cw / ch < ratio:
+        cw = ch * ratio
+    else:
+        ch = cw / ratio
+    if cw < img_w * GROUP_MIN_WIDTH:
+        cw = img_w * GROUP_MIN_WIDTH
+        ch = cw / ratio
+    return _place(img_w, img_h, ratio, cw, ch, (x0 + x1) / 2, (y0 + y1) / 2)
+
+
+def frame_photo(path: str, width: int, height: int, kind: str,
+                crop: Optional[dict] = None, faces=None,
+                face_frac: float = HEADSHOT_FACE_FRAC,
+                grayscale: bool = False) -> io.BytesIO:
+    """Crop `path` to width x height px (see precedence above); PNG bytes."""
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    if grayscale:
+        img = img.convert("L")
+    ratio = width / height
+    found = faces.faces(path) if faces is not None else []
+    if crop is not None:
+        box = _crop_window(img.width, img.height, ratio, crop["zoom"], crop["focal"])
+    elif found and kind == HEADSHOT:
+        box = headshot_window(img.width, img.height, ratio, found[0], face_frac)
+    elif found:
+        box = group_window(img.width, img.height, ratio, found)
+    elif FALLBACK[kind]:
+        fb = FALLBACK[kind]
+        box = _crop_window(img.width, img.height, ratio, fb["zoom"], fb["focal"])
+    else:
+        box = _position_window(img.width, img.height, ratio, FALLBACK_POSITION)
+    img = img.crop(box).resize((width, height), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+def get_headshot_image(member_id: str, photos_dir: str, width: int, height: int,
+                       crops: Optional[dict] = None, faces=None,
+                       face_frac: float = HEADSHOT_FACE_FRAC) -> Optional[io.BytesIO]:
+    """An adult's headshot ({member_id}.jpg) framed for a tile slot, or None."""
+    path = find_photo(member_id, photos_dir) if member_id else None
+    if not path:
+        return None
+    try:
+        return frame_photo(path, width, height, HEADSHOT, crop=(crops or {}).get(member_id),
+                           faces=faces, face_frac=face_frac)
+    except Exception as e:
+        print(f"  ⚠️   Could not process headshot {path}: {e}")
+        return None
+
+
+def get_household_image(household_id: str, photos_dir: str, width: int, height: int,
+                        crops: Optional[dict] = None, faces=None) -> Optional[io.BytesIO]:
+    """A household photo framed to keep everyone's face in view, or None."""
+    path = find_family_photo(household_id, photos_dir)
+    if not path:
+        return None
+    try:
+        return frame_photo(path, width, height, HOUSEHOLD,
+                           crop=(crops or {}).get(household_id), faces=faces)
+    except Exception as e:
+        print(f"  ⚠️   Could not process household photo {path}: {e}")
+        return None

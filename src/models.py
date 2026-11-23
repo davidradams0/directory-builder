@@ -18,8 +18,9 @@ class Member:
     is_child: bool = False
     # Serving on the elders & staff page. Separate from `role`, which is the
     # member's position within their household and drives card ordering.
-    serving_group: str = ""      # "elder" | "staff" | "" (not serving)
-    serving_title: str = ""      # display title; defaults to the group label
+    # One person can serve in both groups, e.g. a pastor who is also an elder.
+    serving_groups: List[str] = field(default_factory=list)   # subset of ["elder", "staff"]
+    serving_title: str = ""      # staff title; defaults to the group label
     serving_order: int = 0       # optional manual ordering within a group
     show_photo: bool = True
     active: bool = True
@@ -34,10 +35,17 @@ class Member:
         parts = [self.first_name[:1], self.last_name[:1]]
         return "".join(p for p in parts if p).upper()
 
-    @property
-    def serving_label(self) -> str:
-        """Title shown on the elders & staff page."""
-        return self.serving_title or self.serving_group.title()
+    def serving_label(self, group: str) -> str:
+        """
+        Title shown under this person in one section of the elders & staff page.
+
+        serving_title describes the staff job, so someone who is both staff and
+        elder reads simply "Elder" in the Elders section and carries their title
+        under Staff. Someone who is only an elder can still have a custom title.
+        """
+        if group == "elder" and "staff" in self.serving_groups:
+            return "Elder"
+        return self.serving_title or group.title()
 
     @property
     def sort_order(self) -> int:
@@ -53,6 +61,9 @@ class Household:
     city: str = ""
     state: str = ""
     zip_code: str = ""
+    # True when the household opted out of showing its address. The address
+    # fields are blanked at parse time, so this only controls how the gap reads.
+    address_hidden: bool = False
     zone: str = ""               # filled in by geo clustering
     members: List[Member] = field(default_factory=list)
 
