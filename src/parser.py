@@ -46,6 +46,7 @@ ALIASES: Dict[str, str] = {
     "show_address": "show_address", "include_address": "show_address",
     # optional
     "birthdate": "birthdate", "dob": "birthdate", "birthday": "birthdate",
+    "gender": "gender", "sex": "gender",
 }
 
 REQUIRED = {"household_id", "member_id", "first_name", "last_name", "role"}
@@ -157,6 +158,13 @@ def _serving_groups(val) -> List[str]:
     return [g for g in ("elder", "staff") if g in groups]
 
 
+_GENDER_ALIASES = {"m": "M", "male": "M", "man": "M", "f": "F", "female": "F", "woman": "F"}
+
+
+def _gender(val) -> str:
+    return _GENDER_ALIASES.get(_s(val).lower(), "")
+
+
 def _to_int(val, default: int = 0) -> int:
     try:
         if val is None or (isinstance(val, float) and pd.isna(val)) or str(val).strip() == "":
@@ -179,6 +187,7 @@ def _build_member(row: pd.Series, cfg: dict) -> Member:
         email=_s(row.get("email")),
         birthdate=_s(row.get("birthdate")),
         is_child=is_child,
+        gender=_gender(row.get("gender")),
         show_photo=_to_bool(row.get("show_photo"), default=show_photo_default),
         active=_to_bool(row.get("active"), default=True),
         include_in_directory=_to_bool(row.get("include_in_directory"), default=True),
@@ -208,10 +217,71 @@ def _build_household(hh_id: str, rows: pd.DataFrame, cfg: dict) -> Household:
     return hh
 
 
+def _who(r) -> str:
+    name = f"{_s(r.get('first_name'))} {_s(r.get('last_name'))}".strip() or "(no name)"
+    hh = _s(r.get("household_id"))
+    return f"{name} ({hh})" if hh else name
+
+
+def validate(df: pd.DataFrame) -> List[str]:
+    """
+    Data problems worth fixing in the spreadsheet, as printable lines. Run on
+    the rows that will print (after the active / include filters), except the
+    duplicate-ID check, which the caller runs on every row.
+    """
+    issues: List[str] = []
+    for _, r in df.iterrows():
+        if not _s(r.get("household_id")):
+            issues.append(f"{_who(r)}: no household_id — left out of the directory")
+        if not _s(r.get("member_id")):
+            issues.append(f"{_who(r)}: no member_id — their photo can't be matched")
+        if not _s(r.get("first_name")) and not _s(r.get("last_name")):
+            issues.append(f"member_id {_s(r.get('member_id')) or '?'}: no name")
+        if "is_child" in df.columns and not _s(r.get("is_child")):
+            issues.append(f"{_who(r)}: is_child is blank — treated as an adult")
+        g = _s(r.get("gender"))
+        if g and not _gender(g):
+            issues.append(f"{_who(r)}: gender '{g}' not recognised — use M or F")
+
+    # Without a gender, a couple's names print in spreadsheet order, which may
+    # not put the man first.
+    if "gender" in df.columns and "household_id" in df.columns:
+        adults = df[~df.get("is_child", pd.Series(index=df.index, dtype=object))
+                    .apply(lambda v: _to_bool(v, default=False))]
+        for hh_id, rows in adults.groupby(adults["household_id"].apply(_s), sort=False):
+            if hh_id and len(rows) > 1 and not any(_gender(g) == "M" for g in rows["gender"]):
+                names = " & ".join(_s(r.get("first_name")) for _, r in rows.iterrows())
+                issues.append(f"{names} ({hh_id}): no adult marked gender M — "
+                              "names print in spreadsheet order")
+    elif "household_id" in df.columns:
+        issues.append("no gender column — couples print in spreadsheet order. Add a "
+                      "gender column (M/F) so the man's name comes first")
+    return issues
+
+
+def duplicate_ids(df: pd.DataFrame) -> List[str]:
+    ids = df["member_id"].apply(_s)
+    dup = df[(ids != "") & ids.duplicated(keep=False)]
+    out = []
+    for mid, rows in dup.groupby(dup["member_id"].apply(_s), sort=False):
+        names = ", ".join(_who(r) for _, r in rows.iterrows())
+        out.append(f"member_id {mid} is used more than once: {names}")
+    return out
+
+
+def print_issues(issues: List[str]) -> None:
+    if not issues:
+        return
+    print(f"  ⚠️   {len(issues)} data issue(s) to fix in the spreadsheet:")
+    for line in issues:
+        print(f"        • {line}")
+
+
 def parse(filepath: str, cfg: dict) -> List[Household]:
     """Full parse pipeline: file → validated DataFrame → List[Household]."""
     print(f"  📋  Parsing data file...")
     df = load_data(filepath)
+    issues = duplicate_ids(df)     # IDs must be unique across every row, printed or not
 
     # Filter inactive / excluded rows early
     if "active" in df.columns:
@@ -228,6 +298,8 @@ def parse(filepath: str, cfg: dict) -> List[Household]:
                       f"serving_group={_s(r.get('serving_group'))} but has "
                       f"include_in_directory=FALSE — omitted from the elders & staff page")
         df = df[keep]
+
+    print_issues(issues + validate(df))
 
     households: List[Household] = []
     for hh_id, group in df.groupby("household_id", sort=False):

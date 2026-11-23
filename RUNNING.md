@@ -106,8 +106,7 @@ Each tile opens with a 91pt photo band:
 Headshots run in the same order as the contact lines below them. An adult with
 no headshot (or `show_photo=FALSE`) gets a neutral silhouette.
 
-A long kids line steps down in size, then to a narrower font, to stay on one
-line. A household that still can't fit (four adults, or three plus kids) takes
+A long kids line steps down half a point to stay on one line before it wraps. A household that still can't fit (four adults, or three plus kids) takes
 two slots in its column.
 
 Photos live in `photos_dir` (`.jpg`, `.jpeg`, `.png` or `.webp`):
@@ -128,6 +127,21 @@ keep every face in view. Faces are found once per photo and cached in
 A `photo_crops.yaml` entry for a photo always wins over face framing. Set
 `face_framing: false` in `settings.yaml` to turn it off; photos then use a
 fixed default crop.
+
+## Name order in a household
+
+Add a `gender` column (`M` or `F`). Men list first, so a couple reads
+"John & Jane Smith" (or "John Smith & Jane Doe"), and the headshots and
+contact lines follow the same order; the household sorts under his last name.
+Without it, adults print in spreadsheet row order.
+
+## Data checks
+
+Every build lists problems worth fixing in the spreadsheet: a duplicate or
+blank `member_id`, a blank `household_id` (that row is left out), a row with no
+name, a blank `is_child` (treated as an adult), an unrecognised `gender`, and a
+couple with no adult marked `M`. It also names any household too big for one
+tile, which takes two slots.
 
 ## Hiding a household's address
 

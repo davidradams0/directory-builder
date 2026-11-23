@@ -608,6 +608,13 @@ def render_almanac(households: List[Household], photos_dir: str,
     households_start = 3 + (staff_pages - 1) + 1  # p3 is the first staff page
 
     hh_plan = P.plan_households(households, photos_dir)
+    tall = [pl.hh for pg in hh_plan.pages for pl in pg if pl.span > 1]
+    if tall:
+        print(f"  ℹ️   {len(tall)} household(s) too big for one tile take two slots:")
+        for hh in tall:
+            n, k = len(P.tile_people(hh)), len(hh.children)
+            print(f"        • {hh.display_name} ({hh.household_id}): {n} adults"
+                  + (f", {k} kid{'s' if k != 1 else ''}" if k else ""))
     households_end = households_start + len(hh_plan.pages) - 1
 
     index_start = households_end + 1

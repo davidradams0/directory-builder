@@ -16,6 +16,7 @@ class Member:
     email: str = ""
     birthdate: str = ""
     is_child: bool = False
+    gender: str = ""             # "M" | "F" | "" — men list first in a household
     # Serving on the elders & staff page. Separate from `role`, which is the
     # member's position within their household and drives card ordering.
     # One person can serve in both groups, e.g. a pastor who is also an elder.
@@ -48,10 +49,12 @@ class Member:
         return self.serving_title or group.title()
 
     @property
-    def sort_order(self) -> int:
-        """Controls display order within a household card."""
+    def sort_order(self) -> tuple:
+        """Order of adults in a household: men first (house style for names
+        like "John & Jane Smith"), then by role, then spreadsheet order (the
+        sort is stable). Drives the household label, headshots and contacts."""
         order = {"Head": 0, "Spouse": 1, "Adult": 2, "Child": 3}
-        return order.get(self.role, 2)
+        return (0 if self.gender == "M" else 1, order.get(self.role, 2))
 
 
 @dataclass
@@ -83,6 +86,10 @@ class Household:
         for m in self.members:
             if m.role == "Head":
                 return m
+        # Otherwise the first adult in display order, so the household sorts
+        # under the same name its label starts with.
+        if self.adults:
+            return self.adults[0]
         return self.members[0] if self.members else None
 
     @property

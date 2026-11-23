@@ -65,8 +65,7 @@ welcome:
   signoff_name: "Pastor's name here"
   signoff_role: "Lead Pastor"
   how_to_use:
-    - "Households are alphabetical by last name; single members are listed the same way."
-    - "Phone numbers are cells. Emails run under each name."
+    - "Members and households are alphabetical by last name."
     - "Kids' first names sit at the bottom of each entry."
     - "Know the first name but not the family? Use the index of names."
     - "Looking for someone nearby? Check the city & ZIP index."

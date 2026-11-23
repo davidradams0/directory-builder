@@ -51,9 +51,10 @@ SINGLE_HEAD_W = 73.0
 SINGLE_GAP = 8.0
 SINGLE_TEXT_W = TILE_W - SINGLE_HEAD_W - SINGLE_GAP
 # Kids line: try each (font, size) in turn to stay on one line, then wrap.
-# The design's monospace is wide; Archivo is the last resort before wrapping,
-# because a wrapped kids line can push a tile into a second slot.
-KIDS_FONTS = (("Courier", 7.5), ("Courier", 7.0), ("Courier", 6.5), ("A400", 7.0))
+# Archivo throughout (the mockup's monospace was too wide for big families and
+# mixing the two looked inconsistent); a wrapped line can push a tile into a
+# second slot, so it steps down a half point before wrapping.
+KIDS_FONTS = (("A400", 7.5), ("A400", 7.0))
 
 INDEX_TOP = 200.0
 INDEX_COLS = 4
