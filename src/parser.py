@@ -308,5 +308,6 @@ def parse(filepath: str, cfg: dict) -> List[Household]:
             households.append(hh)
 
     print(f"  ✅  Loaded {len(households)} households, "
-          f"{sum(len(h.members) for h in households)} members")
+          f"{sum(len(h.adults) for h in households)} members "
+          f"(+ {sum(len(h.children) for h in households)} kids)")
     return households

@@ -277,7 +277,7 @@ def build_index_entries(households: List[Household], hh_page: Dict[str, int],
     people: List[Tuple[str, str, int]] = []
     for hh in households:
         pg = section_start + hh_page.get(hh.household_id, 1) - 1
-        for m in hh.members:
+        for m in hh.adults:
             if m.first_name:
                 people.append((m.first_name, hh.last_name, pg))
     people.sort(key=lambda t: (t[0].lower(), t[1].lower()))

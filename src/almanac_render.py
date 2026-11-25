@@ -102,7 +102,7 @@ def _section_intro(c: canvas.Canvas, eyebrow: str, headline: str, sub: str,
 def draw_cover(c: canvas.Canvas, cfg: dict, households: List[Household]) -> None:
     org = cfg.get("org_name", "Member Directory")
     year = cfg.get("directory_year", str(date.today().year))
-    total_members = sum(len(h.members) for h in households)
+    total_members = sum(len(h.adults) for h in households)
     cities = len({(h.city or "").strip().title() for h in households if (h.city or "").strip()})
 
     _page_bg(c, T.COVER_BG)
@@ -618,7 +618,7 @@ def render_almanac(households: List[Household], photos_dir: str,
     households_end = households_start + len(hh_plan.pages) - 1
 
     index_start = households_end + 1
-    total_members = sum(len(h.members) for h in households)
+    total_members = sum(len(h.adults) for h in households)
     index_entries = P.build_index_entries(households, hh_plan.page_of, households_start)
     index_plan = P.plan_columns(index_entries, P.INDEX_COLS, P.INDEX_TOP)
     index_end = index_start + len(index_plan.pages) - 1

@@ -288,7 +288,7 @@ def draw_cover(c: canvas.Canvas, cfg: dict, households: List[Household],
                page_w, page_h, margin, booklet_mode: bool = False):
     org   = cfg.get("org_name", "Member Directory")
     year  = cfg.get("directory_year", str(date.today().year))
-    total = sum(len(h.members) for h in households)
+    total = sum(len(h.adults) for h in households)
 
     if booklet_mode:
         c.saveState()
