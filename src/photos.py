@@ -304,9 +304,11 @@ HEADSHOT, HOUSEHOLD = "headshot", "household"
 # Headshots: the face box fills this share of the slot height, so faces read
 # at the same size in every slot. Small slots crop tighter (see render).
 HEADSHOT_FACE_FRAC = 0.36
-# Where the face's centre sits, as a share of the slot height from the top.
-# A little above the middle leaves room for shoulders below.
-HEADSHOT_FACE_LINE = 0.42
+# Vision's face box runs brow to chin, so hair sits above it. The window's
+# top edge is placed this many face-heights above the box (forehead + hair)...
+HEADSHOT_HAIR = 0.6
+# ...plus this share of the window height as clear space over the head.
+HEADSHOT_HEADROOM = 0.03
 # Household photos: margin kept around the group of faces, in face-heights.
 GROUP_PAD_SIDE, GROUP_PAD_TOP, GROUP_PAD_BOTTOM = 0.6, 0.7, 1.1
 # Never zoom a household photo in so far that less than this share of its
@@ -342,8 +344,9 @@ def headshot_window(img_w: int, img_h: int, ratio: float, face,
     if cw < fw * 1.6:                     # wide, short slot: keep the face's width clear
         cw = fw * 1.6
         ch = cw / ratio
-    # centre so the face lands HEADSHOT_FACE_LINE down the window
-    cy = fy + fh / 2 + (0.5 - HEADSHOT_FACE_LINE) * ch
+    # top edge leaves room for the hair above the face box, plus headroom
+    top = fy - HEADSHOT_HAIR * fh - HEADSHOT_HEADROOM * ch
+    cy = top + ch / 2
     return _place(img_w, img_h, ratio, cw, ch, fx + fw / 2, cy)
 
 
