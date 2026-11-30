@@ -269,6 +269,34 @@ def duplicate_ids(df: pd.DataFrame) -> List[str]:
     return out
 
 
+def unused_ids(df: pd.DataFrame) -> str:
+    """
+    Numeric member IDs between the lowest and highest in use that no row holds,
+    as compact ranges ("12, 40–42"). Run on every row, so an inactive member's
+    ID still counts as taken. Non-numeric IDs are ignored.
+    """
+    used = set()
+    for v in df["member_id"].apply(_s):
+        try:
+            f = float(v)
+        except ValueError:
+            continue
+        if f.is_integer():
+            used.add(int(f))
+    if len(used) < 2:
+        return ""
+    lo, hi = min(used), max(used)
+    gaps = [n for n in range(lo, hi + 1) if n not in used]
+    if not gaps:
+        return f"none — every member ID from {lo} to {hi} is taken"
+    ranges, start = [], gaps[0]
+    for prev, cur in zip(gaps, gaps[1:] + [None]):
+        if cur != prev + 1:
+            ranges.append(str(start) if start == prev else f"{start}–{prev}")
+            start = cur
+    return f"{len(gaps)} free between {lo} and {hi}: " + ", ".join(ranges)
+
+
 def print_issues(issues: List[str]) -> None:
     if not issues:
         return
@@ -282,6 +310,9 @@ def parse(filepath: str, cfg: dict) -> List[Household]:
     print(f"  📋  Parsing data file...")
     df = load_data(filepath)
     issues = duplicate_ids(df)     # IDs must be unique across every row, printed or not
+    free = unused_ids(df)
+    if free:
+        print(f"  🔢  Unused member IDs: {free}")
 
     # Filter inactive / excluded rows early
     if "active" in df.columns:
