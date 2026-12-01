@@ -59,10 +59,12 @@ welcome:
   eyebrow: "Welcome"
   headline: "A book of names, so we can pray for each other by name."
   paragraphs:
-    - "Friends — this directory exists for one reason: to make it easier to know and be known. A name you can't picture is a name you probably won't call."
-    - "So use it. Put a household on your calendar. Take a meal. Learn the kids' names before you learn the parents'. Keep it in the glovebox, not the bookshelf."
-    - "And treat it the way you'd want yours treated — it's a household list, not a mailing list."
-  signoff_name: "Pastor's name here"
+    - "Harvest Family,"
+    - "As a church, we are one body with many members. We want to relate to each other like family, but sometimes it can be hard to learn new names and recall who belongs with whom in a church of our size."
+    - "This directory is here to help. It’s a tool to support us all as we live out the ‘one another’s’ of Scripture."
+    - "Put it to good use: learn your fellow church members’ names, pray for them, connect with them, bless them."
+    - "When we look at the church, we see a family. Our hope is that this directory helps you to be the best family member you can be at Harvest!"
+  signoff_name: "Ben Wilson"
   signoff_role: "Lead Pastor"
   how_to_use:
     - "Members and households are alphabetical by last name."
